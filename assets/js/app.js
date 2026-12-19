@@ -1,4 +1,5 @@
 // Wardrobe OS v5 — 前端主程式
+import { loadImage, toCanvas, quickCutout, aiCutout, dominantColor, toDataUrl } from './cutout.js';
 import { CATEGORIES, CAT_LABEL, buildContext, sanitizeItems, validateOutfit, repairOutfit } from '../../shared/outfit-rules.mjs';
 
 /* ---------------- 小工具 ---------------- */
@@ -31,9 +32,8 @@ function hexToRgb(hex) { const n = parseInt(hex.slice(1), 16); return [(n >> 16)
 function lum(hex) { const [r, g, b] = hexToRgb(hex).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }
 function hue(hex) { const [r, g, b] = hexToRgb(hex).map((v) => v / 255); const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; if (!d) return null; let hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return (hh * 60 + 360) % 360; }
 const fgOn = (hex) => (lum(hex) > 0.35 ? '#15111F' : '#FFF4DF');
-const POPS = ['#FF3D7F', '#00C2FF', '#FFE14D', '#B6F542', '#FF8A3D'];
 const TINTS = { outerwear: '#FFE0EA', top: '#E3ECFF', bottoms: '#E8E6EE', shoes: '#F2EFE8', accessories: '#FFE7D1' };
-const COLOR_NAMES = [['黑', '#1D1B22'], ['白', '#F4F1EA'], ['灰', '#8A8A8E'], ['米', '#E8D5B5'], ['卡其', '#C8A878'], ['棕', '#6B3F26'], ['酒紅', '#7A1E35'], ['紅', '#C8243A'], ['粉', '#F2A7C0'], ['橘', '#E8732E'], ['黃', '#F2C94C'], ['綠', '#3C8D5A'], ['橄欖綠', '#6B6B3A'], ['藍', '#3B6CC4'], ['丹寧藍', '#4C6EA8'], ['海軍藍', '#23365F'], ['紫', '#7A4FB5']];
+const COLOR_NAMES = [['黑', '#1D1B22'], ['白', '#F4F1EA'], ['淺藍', '#BCD0EE'], ['天空藍', '#8DC3EA'], ['淺灰', '#C9C9CC'], ['淺粉', '#F3CDD8'], ['薄荷綠', '#B8E3CF'], ['淺紫', '#D3C6EA'], ['奶茶', '#CDB49A'], ['深灰', '#4A4A50'], ['灰', '#8A8A8E'], ['米', '#E8D5B5'], ['卡其', '#C8A878'], ['棕', '#6B3F26'], ['酒紅', '#7A1E35'], ['紅', '#C8243A'], ['粉', '#F2A7C0'], ['橘', '#E8732E'], ['黃', '#F2C94C'], ['綠', '#3C8D5A'], ['橄欖綠', '#6B6B3A'], ['藍', '#3B6CC4'], ['丹寧藍', '#4C6EA8'], ['海軍藍', '#23365F'], ['紫', '#7A4FB5']];
 function nearestColorName(hex) { const [r, g, b] = hexToRgb(hex); let best = COLOR_NAMES[0], bd = Infinity; for (const c of COLOR_NAMES) { const [R, G, B] = hexToRgb(c[1]); const d = (r - R) ** 2 * 2 + (g - G) ** 2 * 4 + (b - B) ** 2 * 3; if (d < bd) { bd = d; best = c; } } return best[0]; }
 
 /** 依造型單品算出 Chromatic 色卡（外套、上衣權重較高）。 */
@@ -49,21 +49,39 @@ function paletteOf(outfit) {
   }
   return [...map.values()];
 }
-/** 依色卡決定海報背景：底色取主色，撞色取色相差最大的亮色。 */
+function hexToHsl(hex) {
+  const [r, g, b] = hexToRgb(hex).map((v) => v / 255);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  return [hue(hex) ?? 0, s, l];
+}
+function hslToHex(h, s, l) {
+  const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = (n) => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))));
+  return '#' + [f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+const isChroma = (hex) => { const [, s, l] = hexToHsl(hex); return s >= 0.18 && l > 0.1 && l < 0.95; };
+/** 同一個色相，但更飽和、更亮：保留衣服的顏色，做出漫畫撞色的張力。 */
+function vivid(hex, light = 0.55) { const [h, s] = hexToHsl(hex); return hslToHex(h, Math.max(s, 0.72), light); }
+function shade(hex, dl) { const [h, s, l] = hexToHsl(hex); return hslToHex(h, s, Math.min(0.92, Math.max(0.08, l + dl))); }
+const hueDist = (a, b) => { const d = Math.abs(hexToHsl(a)[0] - hexToHsl(b)[0]); return Math.min(d, 360 - d); };
+
+/**
+ * 海報背景：所有顏色都取自這套造型的 Chromatic 色卡。
+ * 底色＝最主要的有彩色；撞色＝色卡裡另一個顏色的高飽和版本；第三色＝色卡剩下的顏色（或底色的深淺變化）。
+ */
 function artColors(outfit, variant) {
-  const pal = paletteOf(outfit);
-  const hero = itemById(outfit.items.outerwear) || itemById(outfit.items.top);
-  let base = hero?.colorHex || pal[0]?.hex || '#23365F';
-  if (lum(base) > 0.6) base = pal.find((p) => lum(p.hex) < 0.5 && lum(p.hex) > 0.02)?.hex || (variant ? '#23365F' : '#7A1E35');
-  const h0 = hue(base) ?? 340;
-  const ranked = [...POPS].sort((a, b) => {
-    const da = Math.min(Math.abs(hue(a) - h0), 360 - Math.abs(hue(a) - h0));
-    const db = Math.min(Math.abs(hue(b) - h0), 360 - Math.abs(hue(b) - h0));
-    return db - da;
-  });
-  const pop = ranked[variant % 2];
-  const pop2 = ranked.find((p) => p !== pop && p !== ranked[(variant + 1) % 2]) || '#FFE14D';
-  return { base, pop, pop2 };
+  const sorted = paletteOf(outfit).sort((a, b) => b.w - a.w).map((p) => p.hex);
+  const chroma = sorted.filter(isChroma);
+  const base = chroma[0] || sorted[0] || '#23365F';
+  const others = sorted.filter((x) => x !== base);
+  const popSrc = chroma.find((x) => x !== base && hueDist(x, base) > 25) || others.find((x) => Math.abs(lum(x) - lum(base)) > 0.25) || shade(base, lum(base) > 0.4 ? -0.35 : 0.35);
+  const restSrc = others.find((x) => x !== popSrc) || shade(base, lum(base) > 0.4 ? -0.25 : 0.25);
+  let pop = isChroma(popSrc) ? vivid(popSrc) : popSrc;
+  let pop2 = isChroma(restSrc) ? vivid(restSrc, 0.62) : restSrc;
+  if (variant % 2) [pop, pop2] = [pop2, pop];
+  const dots = lum(base) > 0.45 ? 'rgba(21,17,31,.28)' : 'rgba(255,244,223,.5)';
+  return { base, pop, pop2, dots, source: [base, popSrc, restSrc] };
 }
 
 /* ---------------- 資料 ---------------- */
@@ -239,8 +257,8 @@ function posterShell(label, loading) {
 }
 
 function artNode(outfit, variant, { stickers = true, interactive = true } = {}) {
-  const { base, pop, pop2 } = artColors(outfit, variant);
-  const art = h('div', { class: 'art' + (outfit.items.outerwear ? '' : ' no-outer'), '--base': base, '--pop': pop, '--pop2': pop2 });
+  const { base, pop, pop2, dots } = artColors(outfit, variant);
+  const art = h('div', { class: 'art' + (outfit.items.outerwear ? '' : ' no-outer'), '--base': base, '--pop': pop, '--pop2': pop2, '--dots': dots });
   if (variant % 2 === 0) art.append(h('div', { class: 'deco deco-circle' }), h('div', { class: 'deco deco-dots' }), h('div', { class: 'deco deco-block' }));
   else art.append(h('div', { class: 'deco deco-speed' }), h('div', { class: 'deco deco-burst' }), h('div', { class: 'deco deco-checker' }));
   if (!stickers) return art;
@@ -264,7 +282,7 @@ function poster(outfit, variant) {
   const art = artNode(outfit, variant);
   art.append(h('div', { class: 'poster-title' }, h('span', { class: 'poster-letter' }, outfit.label), h('div', { class: 'poster-name' }, h('h2', {}, outfit.name), outfit.mood ? h('p', {}, outfit.mood) : null)));
   const body = h('div', { class: 'poster-body' },
-    h('div', {}, h('p', { class: 'kicker', style: { marginBottom: '8px' } }, 'CHROMATIC'),
+    h('div', {}, h('p', { class: 'kicker', style: { marginBottom: '8px' } }, 'CHROMATIC ', h('span', { style: { fontFamily: 'inherit', letterSpacing: 0, fontWeight: 400 } }, '· 海報背景就是用這組顏色畫的')),
       h('div', { class: 'palette', role: 'img', 'aria-label': '配色：' + pal.map((p) => p.name).join('、') }, ...pal.map((p) => h('span', { style: { flex: p.w, background: p.hex, color: fgOn(p.hex) } }, p.name)))),
     h('ul', { class: 'reasons' }, ...(outfit.reasons || []).map((r) => h('li', {}, r))),
     studio.limitation && variant === 0 ? h('p', { class: 'note' }, h('b', {}, '限制：'), studio.limitation) : null,
@@ -366,11 +384,12 @@ function addForm() {
   const input = (key, attrs = {}) => h('input', { type: 'text', value: d[key], ...attrs, oninput: (e) => { d[key] = e.target.value; } });
   const select = (key, opts) => h('select', { onchange: (e) => { d[key] = /^\d$/.test(e.target.value) ? +e.target.value : e.target.value; } }, ...opts.map(([v, l]) => h('option', { value: v, selected: String(d[key]) === String(v) }, l)));
   const score = (key) => select(key, [[1, '1 低'], [2, '2 中'], [3, '3 高']]);
-  const file = h('input', { type: 'file', accept: 'image/*', class: 'sr-only', id: 'photo', onchange: async (e) => { const f = e.target.files[0]; if (!f) return; const { dataUrl, hex } = await readPhoto(f); d.image = dataUrl; d.colorHex = hex; d.color = nearestColorName(hex); if (!d.name) d.name = `${d.color}${CAT_LABEL[d.category]}`; renderCloset(); } });
+  const file = h('input', { type: 'file', accept: 'image/*', class: 'sr-only', id: 'photo', onchange: async (e) => { const f = e.target.files[0]; if (!f) return; await processPhoto(d, URL.createObjectURL(f)); } });
   const commit = (thenStyle) => {
     if (!d.image) { toast('請先上傳一張照片'); return; }
     if (!d.name.trim()) { toast('請幫這件衣服取個名字'); return; }
-    const item = { ...d, id: 'u-' + uid(), name: d.name.trim().slice(0, 60), note: (d.note || '').trim().slice(0, 200), color: d.color || nearestColorName(d.colorHex) };
+    const { original, cut, cutMsg, busy, ...clean } = d;
+    const item = { ...clean, id: 'u-' + uid(), name: d.name.trim().slice(0, 60), note: (d.note || '').trim().slice(0, 200), color: d.color || nearestColorName(d.colorHex) };
     db.userItems.push(item);
     if (!save()) { db.userItems.pop(); return; }
     closet.draft = null; closet.picked = item.id; closet.tab = item.wishlist ? 'wish' : 'owned';
@@ -382,7 +401,12 @@ function addForm() {
       h('h2', { style: { margin: 0, fontSize: '22px', fontWeight: 900 } }, '新增一件衣服'),
       h('ol', { style: { margin: 0, paddingLeft: '20px', fontSize: '14px', lineHeight: 1.9, color: '#4A4458' } }, h('li', {}, '上傳照片（去背過的效果最好）'), h('li', {}, '自動從照片取主色'), h('li', {}, '確認或修改標籤'), h('li', {}, '存入衣櫃')),
       file, h('label', { for: 'photo', class: 'btn', style: { display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#FFE14D', boxShadow: '4px 4px 0 #15111F', fontWeight: 900 } }, d.image ? '換一張照片' : '上傳照片')),
-    h('div', { class: 'preview', '--base': d.image ? d.colorHex : '#E8E6EE' }, d.image ? h('img', { src: d.image, alt: '上傳的照片預覽' }) : h('span', { class: 'muted' }, '照片預覽')),
+    h('div', { class: 'preview-col' },
+      h('div', { class: 'preview' + (d.image ? ' checker' : '') }, d.image ? h('img', { src: d.image, alt: d.cut && d.cut !== 'none' ? '去背後的照片預覽' : '上傳的照片預覽' }) : h('span', { class: 'muted' }, '照片預覽')),
+      d.original ? h('p', { class: 'cut-status', id: 'cut-status', role: 'status' }, d.cutMsg || '') : h('button', { type: 'button', class: 'btn', onclick: () => processPhoto(d, 'assets/samples/sample-shirt.jpg') }, '沒有照片？用範例試試'),
+      d.original ? h('div', { class: 'cut-actions' },
+        h('button', { type: 'button', class: 'btn btn-ink', disabled: d.busy, 'aria-busy': d.busy || null, onclick: () => runAiCutout(d) }, d.cut === 'ai' ? '✓ 已 AI 去背' : 'AI 精準去背'),
+        h('button', { type: 'button', class: 'btn', disabled: d.busy, onclick: () => { d.image = d.original; d.cut = 'none'; d.cutMsg = '目前使用原圖（沒有去背）。'; renderCloset(); } }, '用原圖')) : null),
     h('div', { style: { flex: '999 1 420px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '12px' } },
       h('p', { class: 'kicker' }, '標籤會影響 AI 推薦與色卡'),
       h('div', { class: 'fields' },
@@ -402,32 +426,31 @@ function addForm() {
         h('button', { type: 'button', class: 'btn btn-pop', style: { flex: '1 1 180px' }, onclick: () => commit(true) }, d.wishlist ? '加入並試穿看看 →' : '加入並以這件開始搭配 →'))));
 }
 
-/** 讀照片：縮成 360px 的 WebP（省空間），並取中央區域的主色。 */
-function readPhoto(file) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      const max = 360, s = Math.min(1, max / Math.max(img.width, img.height));
-      const c = document.createElement('canvas'); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
-      const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height);
-      const x0 = Math.round(c.width * 0.25), y0 = Math.round(c.height * 0.25), w = Math.round(c.width * 0.5), hh = Math.round(c.height * 0.5);
-      const px = g.getImageData(x0, y0, Math.max(w, 1), Math.max(hh, 1)).data;
-      const buckets = new Map();
-      for (let i = 0; i < px.length; i += 16) {
-        if (px[i + 3] < 128) continue;
-        const k = ((px[i] >> 4) << 8) | ((px[i + 1] >> 4) << 4) | (px[i + 2] >> 4);
-        const b = buckets.get(k) || [0, 0, 0, 0]; b[0] += px[i]; b[1] += px[i + 1]; b[2] += px[i + 2]; b[3]++; buckets.set(k, b);
-      }
-      const best = [...buckets.values()].sort((a, b) => b[3] - a[3])[0] || [128, 128, 128, 1];
-      const hex = '#' + best.slice(0, 3).map((v) => Math.round(v / best[3]).toString(16).padStart(2, '0')).join('').toUpperCase();
-      let dataUrl = c.toDataURL('image/webp', 0.8);
-      if (!dataUrl.startsWith('data:image/webp')) dataUrl = c.toDataURL('image/jpeg', 0.8);
-      URL.revokeObjectURL(img.src);
-      resolve({ dataUrl, hex });
-    };
-    img.onerror = () => reject(new Error('讀不到這張照片'));
-    img.src = URL.createObjectURL(file);
-  });
+/** 處理照片：縮小 → 自動快速去背 → 取主色。 */
+async function processPhoto(d, src) {
+  try {
+    const img = await loadImage(src);
+    const base = toCanvas(img);
+    d.original = toDataUrl(base, false);
+    const q = quickCutout(base);
+    if (q.ok) { d.image = toDataUrl(q.canvas); d.cut = 'quick'; d.cutMsg = '已自動去背。邊緣不夠乾淨的話，按「AI 精準去背」。'; d.colorHex = dominantColor(q.canvas); }
+    else { d.image = d.original; d.cut = 'none'; d.cutMsg = q.reason; d.colorHex = dominantColor(centerCrop(base)); }
+    d.color = nearestColorName(d.colorHex);
+    if (!d.name) d.name = `${d.color}${CAT_LABEL[d.category]}`;
+  } catch (e) { toast(e.message); }
+  renderCloset();
+}
+function centerCrop(c) { const o = document.createElement('canvas'); o.width = Math.round(c.width / 2); o.height = Math.round(c.height / 2); o.getContext('2d').drawImage(c, c.width / 4, c.height / 4, o.width, o.height, 0, 0, o.width, o.height); return o; }
+async function runAiCutout(d) {
+  d.busy = true; d.cutMsg = '準備 AI 去背…第一次要下載模型（約 40 MB），需要 10–60 秒；照片只在你的瀏覽器處理，不會上傳。'; renderCloset();
+  try {
+    const out = await aiCutout(toCanvas(await loadImage(d.original)), (pct) => { const el = $('#cut-status'); if (el) el.textContent = `AI 去背中…下載模型 ${pct}%（第一次比較久，之後就很快）`; });
+    d.image = toDataUrl(out); d.cut = 'ai'; d.colorHex = dominantColor(out); d.color = nearestColorName(d.colorHex);
+    d.cutMsg = 'AI 去背完成。';
+  } catch (e) {
+    d.cutMsg = 'AI 去背沒有成功（' + (e.message || '網路或瀏覽器不支援') + '）。可以先用快速去背或原圖。';
+  }
+  d.busy = false; renderCloset();
 }
 
 /* ---------------- 造型卡＋日曆 ---------------- */

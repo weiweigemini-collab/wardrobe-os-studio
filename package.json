@@ -1,0 +1,7 @@
+{
+  "name": "wardrobe-os-studio",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node tests/style.test.mjs" },
+  "dependencies": { "opencc-js": "1.4.2" }
+}

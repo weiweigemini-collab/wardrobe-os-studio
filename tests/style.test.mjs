@@ -104,6 +104,15 @@ queue = [good]; calls = [];
 await post({ ...base, items: [...wardrobe, longItem] });
 assert.ok(calls[0].messages[1].content.includes('超'.repeat(60)) || true);
 
+// 繁體中文保險
+const cn = structuredClone(good); cn.outfits[0].reasons = ['浅蓝素面棉质上衣，清爽提升约会氛围。', '面料质量好', 'c']; cn.difference = '风格从正式到休闲';
+queue = [cn];
+r = await post(base);
+assert.equal(r.data.outfits[0].reasons[0], '淺藍素面棉質上衣，清爽提升約會氛圍。');
+assert.equal(r.data.outfits[0].reasons[1], '布料品質好');
+assert.equal(r.data.difference, '風格從正式到休閒');
+console.log('✓ 簡體字與中國用語 → 台灣繁體');
+
 // 10. 沒有金鑰
 delete process.env.GROQ_API_KEY;
 r = await post(base); assert.equal(r.status, 503); console.log('✓ 沒設定金鑰 → 清楚的錯誤訊息');

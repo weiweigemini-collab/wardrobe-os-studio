@@ -74,7 +74,7 @@ main{max-width:1360px;margin:0 auto;padding:28px clamp(16px,4vw,48px) 80px;displ
 .art{position:relative;height:440px;background:var(--base);border-bottom:3px solid var(--ink);overflow:hidden}
 .art .deco{position:absolute;pointer-events:none}
 .deco-circle{width:380px;height:380px;right:-90px;top:-110px;border-radius:50%;background:var(--pop);border:3px solid var(--ink)}
-.deco-dots{inset:0;background-image:radial-gradient(rgba(255,244,223,.5) 2px,transparent 2.2px);background-size:14px 14px}
+.deco-dots{inset:0;background-image:radial-gradient(var(--dots,rgba(255,244,223,.5)) 2px,transparent 2.2px);background-size:14px 14px}
 .deco-block{left:-40px;bottom:-60px;width:300px;height:200px;background:var(--pop2);border:3px solid var(--ink);transform:rotate(-12deg)}
 .deco-speed{inset:0;background-image:repeating-linear-gradient(-28deg,transparent 0 18px,var(--pop) 18px 26px);opacity:.9}
 .deco-burst{width:420px;height:420px;right:-150px;bottom:-190px;border-radius:50%;border:3px solid var(--ink);background:repeating-conic-gradient(var(--pop2) 0 10deg,color-mix(in srgb,var(--pop2) 60%,#fff) 10deg 20deg)}
@@ -162,7 +162,11 @@ main{max-width:1360px;margin:0 auto;padding:28px clamp(16px,4vw,48px) 80px;displ
 
 /* 新增衣物表單 */
 .add-form{padding:24px 28px;display:flex;flex-wrap:wrap;gap:24px}
-.add-form .preview{flex:0 1 200px;height:200px;border:3px solid var(--ink);border-radius:18px;background:var(--base,#E8E6EE);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.preview-col{flex:0 1 220px;display:flex;flex-direction:column;gap:10px}
+.cut-status{margin:0;font-size:13px;line-height:1.5;color:var(--muted)}
+.cut-actions{display:flex;gap:8px;flex-wrap:wrap}.cut-actions .btn{flex:1 1 100px;font-size:14px;padding:0 10px}
+.add-form .preview.checker{background:repeating-conic-gradient(#EDEBF2 0 25%,#FFFFFF 0 50%) 0 0/18px 18px}
+.add-form .preview{height:220px;border:3px solid var(--ink);border-radius:18px;background:var(--base,#E8E6EE);display:flex;align-items:center;justify-content:center;overflow:hidden}
 .add-form .preview img{max-width:80%;max-height:80%;object-fit:contain}
 .fields{flex:999 1 420px;min-width:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
 .fields label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}

@@ -8,6 +8,17 @@ import {
   CATEGORIES, CAT_LABEL, LABELS, sanitizeItems, buildContext, countCombos, missingSlots,
   toSlotMap, validatePair, repairOutfit, diversify, sameOutfit, applyRevision,
 } from '../../shared/outfit-rules.mjs';
+import * as OpenCCModule from 'opencc-js';
+
+// ---------- 繁體中文（台灣用語）保險：AI 偶爾會冒出簡體字或中國用語，一律轉成台灣繁體 ----------
+const OpenCC = OpenCCModule.default || OpenCCModule;
+const s2tw = OpenCC.Converter({ from: 'cn', to: 'twp' });
+const TW_WORDS = [['質量', '品質'], ['面料', '布料'], ['打底衫', '內搭衣'], ['打底', '內搭'], ['闊腿褲', '寬褲'], ['衛衣', '帽 T'], ['顏值', '外型'], ['性價比', 'CP 值'], ['靠譜', '可靠'], ['板鞋', '休閒鞋'], ['爆款', '熱門款'], ['款式感', '設計感'], ['氛圍感', '氛圍']];
+export function toTW(text) {
+  let out = s2tw(String(text ?? ''));
+  for (const [cn, tw] of TW_WORDS) out = out.split(cn).join(tw);
+  return out;
+}
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const MODELS = [process.env.GROQ_MODEL || 'openai/gpt-oss-120b', 'openai/gpt-oss-20b'];
@@ -63,7 +74,7 @@ const REVISE_SCHEMA = {
 
 // ---------- prompt ----------
 const SYSTEM = `你是 Wardrobe OS 的穿搭造型師，只能使用使用者衣櫃裡「候選清單」的單品，絕對不可以虛構衣物或 ID。
-用繁體中文（台灣用語）回答，語氣親切、具體。
+所有文字一律使用「繁體中文（台灣）」與台灣慣用語，絕對不可以出現簡體字或中國用語（例如：質量→品質、面料→布料、信息→資訊）。語氣親切、具體。
 搭配理由要引用單品的顏色、圖案、版型、材質標籤，說明它如何回應場合與穿著條件。
 每點理由 40 字以內，每套給 3 點。只輸出符合 JSON schema 的內容。
 理由必須跟單品標籤一致：好走分數 1 的鞋不能說「適合久走」，保暖分數 1 的上衣不能說「保暖」。分數只供你挑選參考，理由裡不要寫出「好走三分」這類分數，改用自然的說法。`;
@@ -235,9 +246,9 @@ async function generate(req) {
   const single = combos <= 1 || outfits.length === 1;
   return {
     outfits: single ? outfits.slice(0, 1) : outfits,
-    difference: single ? '' : String(json.difference || ''),
-    limitation: single ? (json.limitation || '衣櫃目前只能組出這一套符合條件的搭配。') : null,
-    purchaseAdvice: outfits.some((o) => Object.values(o.items).some((id) => ctx.byId[id]?.wishlist)) ? String(json.purchaseAdvice || '').slice(0, 200) || null : null,
+    difference: single ? '' : toTW(json.difference || ''),
+    limitation: single ? toTW(json.limitation || '衣櫃目前只能組出這一套符合條件的搭配。') : null,
+    purchaseAdvice: outfits.some((o) => Object.values(o.items).some((id) => ctx.byId[id]?.wishlist)) ? toTW(json.purchaseAdvice || '').slice(0, 200) || null : null,
     meta: { model, combos, retried, repaired },
   };
 }
@@ -247,10 +258,10 @@ function normalizeOutfits(json, combos) {
   const want = combos > 1 ? 2 : 1;
   const list = raw.slice(0, want).map((o, i) => ({
     label: LABELS[i],
-    name: String(o?.name || `方案 ${LABELS[i]}`).slice(0, 20),
-    mood: String(o?.mood || '').slice(0, 40),
+    name: toTW(o?.name || `方案 ${LABELS[i]}`).slice(0, 20),
+    mood: toTW(o?.mood || '').slice(0, 40),
     items: toSlotMap(o?.items),
-    reasons: (Array.isArray(o?.reasons) ? o.reasons : []).map((s) => String(s).slice(0, 80)).slice(0, 3),
+    reasons: (Array.isArray(o?.reasons) ? o.reasons : []).map((s) => toTW(s).slice(0, 80)).slice(0, 3),
   }));
   while (list.length < want) list.push({ label: LABELS[list.length], name: `方案 ${LABELS[list.length]}`, mood: '', items: {}, reasons: [] });
   return list;
@@ -269,8 +280,8 @@ async function revise(req) {
   const updated = {
     ...outfit,
     label: LABELS[idx],
-    name: applied.length ? String(json.name || outfit.name).slice(0, 20) : outfit.name,
-    reasons: applied.length ? (json.reasons || []).map((s) => String(s).slice(0, 80)).slice(0, 3) : undefined,
+    name: applied.length ? toTW(json.name || outfit.name).slice(0, 20) : outfit.name,
+    reasons: applied.length ? (json.reasons || []).map((s) => toTW(s).slice(0, 80)).slice(0, 3) : undefined,
   };
   return {
     target: LABELS[idx],
@@ -278,7 +289,7 @@ async function revise(req) {
     outfit: updated,
     applied,
     rejected,
-    reply: applied.length ? String(json.reply || '').slice(0, 120) : (rejected[0] || '這次沒有找到可以更換的單品，試著換個說法。'),
+    reply: applied.length ? toTW(json.reply || '').slice(0, 120) : (rejected[0] || '這次沒有找到可以更換的單品，試著換個說法。'),
     meta: { model },
   };
 }
