@@ -87,13 +87,13 @@ function artColors(outfit, variant) {
 /* ---------------- 資料 ---------------- */
 const STORE_KEY = 'wos.v5';
 let DEMO = [];
-let db = { userItems: [], hidden: [], looks: [], calendar: {}, wear: {} };
+let db = { userItems: [], hidden: [], edits: {}, looks: [], calendar: {}, wear: {} };
 function load() { try { const raw = localStorage.getItem(STORE_KEY); if (raw) db = { ...db, ...JSON.parse(raw) }; } catch {} }
 function save() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); return true; }
   catch { toast('瀏覽器儲存空間滿了，請刪掉幾張照片再試'); return false; }
 }
-function wardrobe() { return [...DEMO.filter((it) => !db.hidden.includes(it.id)), ...db.userItems]; }
+function wardrobe() { return [...DEMO.filter((it) => !db.hidden.includes(it.id)).map((it) => ({ ...it, ...(db.edits?.[it.id] || {}) })), ...db.userItems]; }
 function itemById(id) { return id ? wardrobe().find((it) => it.id === id) : null; }
 function wearCount(id) { return (db.wear[id] || []).length; }
 function lastWorn(id) { const d = db.wear[id] || []; return d.length ? d.slice().sort().at(-1) : null; }
@@ -372,10 +372,18 @@ function detailPanel(it) {
       h('p', { style: { margin: 0, fontSize: '14px', lineHeight: 1.6 } }, '好走 ', '★'.repeat(it.walk), '　保暖 ', '★'.repeat(it.warmth), '　正式 ', '★'.repeat(it.formality)),
       h('button', { type: 'button', class: 'btn btn-pop', onclick: () => { location.hash = '#studio'; setHero(it.id, { scroll: true }); } }, it.wishlist ? '試穿看看：用我的衣櫃搭它 →' : '以這件開始搭配 →'),
       h('div', { style: { display: 'flex', gap: '8px' } },
+        h('button', { type: 'button', class: 'btn', style: { flex: 1 }, onclick: () => startEdit(it) }, '編輯'),
         it.wishlist ? null : h('button', { type: 'button', class: 'btn', style: { flex: 1 }, onclick: () => { (db.wear[it.id] ||= []).push(todayISO()); save(); toast(`${it.name} 今天穿了，已記錄`); renderCloset(); } }, '今天穿了 ＋1'),
         h('button', { type: 'button', class: 'btn', style: { flex: 1 }, onclick: () => { if (!confirm(`要從衣櫃移除「${it.name}」嗎？`)) return; if (user) db.userItems = db.userItems.filter((u) => u.id !== it.id); else db.hidden.push(it.id); save(); renderCloset(); renderRack(); renderSentence(); } }, '移除'))));
 }
 
+/** 把一件衣服載入表單編輯（照片、去背、標籤、描述都能改）。 */
+function startEdit(it) {
+  const photo = it.photo || it.image;
+  closet.draft = { ...it, editingId: it.id, original: photo, hires: photo, workSrc: photo, workFull: it.image, cut: it.image !== photo ? 'saved' : 'none', cutMsg: '可以重新去背、按「手動修整」修圖，或換一張照片。' };
+  renderCloset();
+  requestAnimationFrame(() => $('.add-form')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }));
+}
 function addForm() {
   const d = closet.draft || { name: '', note: '', category: 'top', color: '', colorHex: '#9B2D4A', pattern: '素面', fit: '合身', material: '', season: '四季', walk: 2, warmth: 2, formality: 2, wishlist: false, image: '' };
   closet.draft = d;
@@ -389,17 +397,24 @@ function addForm() {
     if (!d.image) { toast('請先上傳一張照片'); return; }
     if (!d.name.trim()) { toast('請幫這件衣服取個名字'); return; }
     if (d.erasing) finishEdit(d, true);
-    const { original, hires, workSrc, workFull, cut, cutMsg, busy, erasing, edit, brush, brushSize, ...clean } = d;
-    const item = { ...clean, id: 'u-' + uid(), name: d.name.trim().slice(0, 60), note: (d.note || '').trim().slice(0, 200), color: d.color || nearestColorName(d.colorHex) };
-    db.userItems.push(item);
-    if (!save()) { db.userItems.pop(); return; }
+    const { original, hires, workSrc, workFull, cut, cutMsg, busy, erasing, edit, brush, brushSize, editingId, ...clean } = d;
+    const item = { ...clean, id: editingId || 'u-' + uid(), name: d.name.trim().slice(0, 60), note: (d.note || '').trim().slice(0, 200), color: d.color || nearestColorName(d.colorHex), photo: original || clean.photo || d.image };
+    const backup = JSON.stringify({ userItems: db.userItems, edits: db.edits });
+    if (editingId) {
+      const i = db.userItems.findIndex((u) => u.id === editingId);
+      if (i >= 0) db.userItems[i] = item;
+      else { const { id, ...fields } = item; db.edits = { ...(db.edits || {}), [editingId]: fields }; } // 示範衣物：存成覆寫
+    } else db.userItems.push(item);
+    if (!save()) { Object.assign(db, JSON.parse(backup)); return; }
     closet.draft = null; closet.picked = item.id; closet.tab = item.wishlist ? 'wish' : 'owned';
-    toast(`已加入「${item.name}」`); renderRack(); renderSentence();
+    toast(editingId ? `已更新「${item.name}」` : `已加入「${item.name}」`); renderRack(); renderSentence();
+    if (studio.outfits.length) renderStage();
     if (thenStyle) { location.hash = '#studio'; setHero(item.id, { scroll: true }); } else renderCloset();
   };
   return h('section', { class: 'card add-form', 'aria-label': '新增衣物' },
     h('div', { style: { flex: '0 1 220px', display: 'flex', flexDirection: 'column', gap: '10px' } },
-      h('h2', { style: { margin: 0, fontSize: '22px', fontWeight: 900 } }, '新增一件衣服'),
+      h('h2', { style: { margin: 0, fontSize: '22px', fontWeight: 900 } }, d.editingId ? '編輯這件衣服' : '新增一件衣服'),
+      d.editingId ? h('p', { class: 'note', style: { background: '#C9F2FF' } }, '正在編輯，改完按「儲存變更」。穿著次數和造型卡會保留。') : null,
       h('ol', { style: { margin: 0, paddingLeft: '20px', fontSize: '14px', lineHeight: 1.9, color: '#4A4458' } }, h('li', {}, '上傳照片（去背過的效果最好）'), h('li', {}, '自動從照片取主色'), h('li', {}, '確認或修改標籤'), h('li', {}, '存入衣櫃')),
       file, h('label', { for: 'photo', class: 'btn', style: { display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#FFE14D', boxShadow: '4px 4px 0 #15111F', fontWeight: 900 } }, d.image ? '換一張照片' : '上傳照片')),
     h('div', { class: 'preview-col' },
@@ -435,7 +450,8 @@ function addForm() {
         h('label', { class: 'wide' }, '描述／備註（選填，AI 搭配時會參考）', h('textarea', { maxlength: 200, rows: 3, placeholder: '例如：布料偏薄、袖口有反摺、想搭白鞋、在網路上看到價格約 NT$1,200', oninput: (e) => { d.note = e.target.value; counter.textContent = `${e.target.value.length} / 200`; } }, d.note || ''), counter),
         h('label', { style: { flexDirection: 'row', alignItems: 'center', gap: '8px', fontWeight: 700, color: '#15111F' } }, h('input', { type: 'checkbox', checked: d.wishlist, style: { width: '20px', height: '20px' }, onchange: (e) => { d.wishlist = e.target.checked; renderCloset(); } }), '這件還沒買（放進願望清單）')),
       h('div', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap' } },
-        h('button', { type: 'button', class: 'btn btn-ink', style: { flex: '1 1 180px' }, onclick: () => commit(false) }, '確認，加入衣櫃'),
+        h('button', { type: 'button', class: 'btn btn-ink', style: { flex: '1 1 180px' }, onclick: () => commit(false) }, d.editingId ? '儲存變更' : '確認，加入衣櫃'),
+        d.editingId ? h('button', { type: 'button', class: 'btn', style: { flex: '1 1 140px' }, onclick: () => { if (d.edit) cancelEdit(d); closet.draft = null; renderCloset(); } }, '取消編輯') : null,
         h('button', { type: 'button', class: 'btn btn-pop', style: { flex: '1 1 180px' }, onclick: () => commit(true) }, d.wishlist ? '加入並試穿看看 →' : '加入並以這件開始搭配 →'))));
 }
 
