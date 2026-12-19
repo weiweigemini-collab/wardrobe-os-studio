@@ -110,3 +110,63 @@ export async function aiCutout(srcCanvas, onProgress) {
   const img = await loadImage(URL.createObjectURL(out));
   return trim(toCanvas(img));
 }
+
+/* ---------- 衣物辨識去背：去掉模特兒（臉、頭髮、手臂、腿），只留下指定類別的衣物 ----------
+ * 模型：Xenova/segformer_b2_clothes（SegFormer B2，以人像服裝資料集 ATR 訓練，MIT 授權）
+ * 在瀏覽器內用 Transformers.js 執行，照片不會上傳。
+ */
+const SEG_LABELS = {
+  outerwear: ['Upper-clothes', 'Dress'],
+  top: ['Upper-clothes', 'Dress'],
+  bottoms: ['Pants', 'Skirt'],
+  shoes: ['Left-shoe', 'Right-shoe'],
+  accessories: ['Hat', 'Bag', 'Belt', 'Scarf', 'Sunglasses'],
+};
+const PERSON = ['Hair', 'Face', 'Left-arm', 'Right-arm', 'Left-leg', 'Right-leg'];
+let segPromise, segProgress = null;
+function getSegmenter() {
+  segPromise ||= (async () => {
+    const T = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1');
+    T.env.allowLocalModels = false;
+    return T.pipeline('image-segmentation', 'Xenova/segformer_b2_clothes', {
+      dtype: 'q8',
+      progress_callback: (p) => { if (p.status === 'progress' && p.total) segProgress?.(Math.round((p.loaded / p.total) * 100)); },
+    });
+  })();
+  segPromise.catch(() => { segPromise = null; });
+  return segPromise;
+}
+
+/** 回傳 { ok, canvas, person, reason }。person=true 代表照片裡有模特兒。 */
+export async function clothesCutout(srcCanvas, category, onProgress) {
+  segProgress = onProgress;
+  const seg = await getSegmenter();
+  const w = srcCanvas.width, h = srcCanvas.height, total = w * h;
+  const out = await seg(srcCanvas.toDataURL('image/png'));
+  const keep = new Set(SEG_LABELS[category] || SEG_LABELS.top);
+  const alpha = new Uint8ClampedArray(total);
+  let kept = 0, person = 0;
+  for (const part of out) {
+    const m = part.mask; if (!m) continue;
+    const sx = m.width / w, sy = m.height / h, isKeep = keep.has(part.label), isPerson = PERSON.includes(part.label);
+    if (!isKeep && !isPerson) continue;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const v = m.data[((y * sy) | 0) * m.width + ((x * sx) | 0)];
+      if (v > 127) { if (isKeep) { if (!alpha[y * w + x]) kept++; alpha[y * w + x] = 255; } else person++; }
+    }
+  }
+  if (kept / total < 0.01) return { ok: false, person: person / total > 0.01, reason: '這張照片裡找不到這個類別的衣物，請確認「類別」有沒有選對。' };
+  // 邊緣柔化（3×3 平均），再套到照片上
+  const soft = new Uint8ClampedArray(total);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let s = 0, n = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && xx >= 0 && yy < h && xx < w) { s += alpha[yy * w + xx]; n++; } }
+    soft[y * w + x] = s / n;
+  }
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); g.drawImage(srcCanvas, 0, 0);
+  const im = g.getImageData(0, 0, w, h);
+  for (let i = 0; i < total; i++) im.data[i * 4 + 3] = Math.min(im.data[i * 4 + 3], soft[i]);
+  g.putImageData(im, 0, 0);
+  return { ok: true, canvas: trim(c), person: person / total > 0.01 };
+}

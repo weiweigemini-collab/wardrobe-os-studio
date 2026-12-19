@@ -1,5 +1,5 @@
 // Wardrobe OS v5 — 前端主程式
-import { loadImage, toCanvas, quickCutout, aiCutout, dominantColor, toDataUrl } from './cutout.js';
+import { loadImage, toCanvas, quickCutout, aiCutout, clothesCutout, dominantColor, toDataUrl } from './cutout.js';
 import { CATEGORIES, CAT_LABEL, buildContext, sanitizeItems, validateOutfit, repairOutfit } from '../../shared/outfit-rules.mjs';
 
 /* ---------------- 小工具 ---------------- */
@@ -388,7 +388,7 @@ function addForm() {
   const commit = (thenStyle) => {
     if (!d.image) { toast('請先上傳一張照片'); return; }
     if (!d.name.trim()) { toast('請幫這件衣服取個名字'); return; }
-    const { original, cut, cutMsg, busy, ...clean } = d;
+    const { original, cut, cutMsg, busy, erasing, eraseCanvas, ...clean } = d;
     const item = { ...clean, id: 'u-' + uid(), name: d.name.trim().slice(0, 60), note: (d.note || '').trim().slice(0, 200), color: d.color || nearestColorName(d.colorHex) };
     db.userItems.push(item);
     if (!save()) { db.userItems.pop(); return; }
@@ -402,16 +402,21 @@ function addForm() {
       h('ol', { style: { margin: 0, paddingLeft: '20px', fontSize: '14px', lineHeight: 1.9, color: '#4A4458' } }, h('li', {}, '上傳照片（去背過的效果最好）'), h('li', {}, '自動從照片取主色'), h('li', {}, '確認或修改標籤'), h('li', {}, '存入衣櫃')),
       file, h('label', { for: 'photo', class: 'btn', style: { display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#FFE14D', boxShadow: '4px 4px 0 #15111F', fontWeight: 900 } }, d.image ? '換一張照片' : '上傳照片')),
     h('div', { class: 'preview-col' },
-      h('div', { class: 'preview' + (d.image ? ' checker' : '') }, d.image ? h('img', { src: d.image, alt: d.cut && d.cut !== 'none' ? '去背後的照片預覽' : '上傳的照片預覽' }) : h('span', { class: 'muted' }, '照片預覽')),
+      h('div', { class: 'preview' + (d.image ? ' checker' : '') }, d.erasing ? eraserCanvas(d) : d.image ? h('img', { src: d.image, alt: d.cut && d.cut !== 'none' ? '去背後的照片預覽' : '上傳的照片預覽' }) : h('span', { class: 'muted' }, '照片預覽')),
       d.original ? h('p', { class: 'cut-status', id: 'cut-status', role: 'status' }, d.cutMsg || '') : h('button', { type: 'button', class: 'btn', onclick: () => processPhoto(d, 'assets/samples/sample-shirt.jpg') }, '沒有照片？用範例試試'),
       d.original ? h('div', { class: 'cut-actions' },
-        h('button', { type: 'button', class: 'btn btn-ink', disabled: d.busy, 'aria-busy': d.busy || null, onclick: () => runAiCutout(d) }, d.cut === 'ai' ? '✓ 已 AI 去背' : 'AI 精準去背'),
-        h('button', { type: 'button', class: 'btn', disabled: d.busy, onclick: () => { d.image = d.original; d.cut = 'none'; d.cutMsg = '目前使用原圖（沒有去背）。'; renderCloset(); } }, '用原圖')) : null),
+        d.erasing ? null : h('button', { type: 'button', class: 'btn btn-ink', disabled: d.busy, 'aria-busy': d.busy || null, onclick: () => runAiCutout(d) }, `AI 去背：只留${CAT_LABEL[d.category]}`),
+        d.erasing ? h('button', { type: 'button', class: 'btn btn-ink', onclick: () => { d.image = d.eraseCanvas.toDataURL('image/png'); d.erasing = false; d.cutMsg = '修邊完成。'; renderCloset(); } }, '完成修邊')
+          : h('button', { type: 'button', class: 'btn', disabled: d.busy || !d.image, onclick: () => { d.erasing = true; d.cutMsg = '在圖片上拖曳，就能擦掉不要的部分（例如手、脖子、褲子）。'; renderCloset(); } }, '橡皮擦修邊'),
+        h('button', { type: 'button', class: 'btn', disabled: d.busy, onclick: () => { d.erasing = false; d.image = d.original; d.cut = 'none'; d.cutMsg = '目前使用原圖（沒有去背）。'; renderCloset(); } }, '還原原圖')) : null,
+      h('form', { class: 'url-import', onsubmit: async (e) => { e.preventDefault(); const v = e.target.elements.url.value.trim(); if (!v) return; try { const res = await fetch(v); if (!res.ok) throw new Error(); const blob = await res.blob(); if (!blob.type.startsWith('image/')) throw new Error(); await processPhoto(d, URL.createObjectURL(blob)); } catch { toast('這個網址讀不到圖片（有些網站不允許直接讀取）。請先下載圖片再上傳。'); } } },
+        h('label', { for: 'url-input', class: 'muted', style: { fontSize: '13px' } }, '或貼上商品圖片網址'),
+        h('div', { style: { display: 'flex', gap: '6px' } }, h('input', { id: 'url-input', name: 'url', type: 'url', placeholder: 'https://…/jacket.jpg', style: { flex: 1, minWidth: 0, height: '40px', padding: '0 10px', border: '2px solid #15111F', borderRadius: '10px' } }), h('button', { type: 'submit', class: 'btn', style: { minHeight: '40px', padding: '0 12px' } }, '匯入')))),
     h('div', { style: { flex: '999 1 420px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '12px' } },
       h('p', { class: 'kicker' }, '標籤會影響 AI 推薦與色卡'),
       h('div', { class: 'fields' },
         field('名稱', input('name', { maxlength: 60, placeholder: '例如：酒紅針織背心' })),
-        field('類別', select('category', CATEGORIES.map((c) => [c, CAT_LABEL[c]]))),
+        field('類別（AI 去背會只留這一類）', h('select', { onchange: (e) => { d.category = e.target.value; renderCloset(); } }, ...CATEGORIES.map((c) => h('option', { value: c, selected: d.category === c }, CAT_LABEL[c])))),
         field('主色（自動取色，可修改）', h('input', { type: 'color', value: d.colorHex, oninput: (e) => { d.colorHex = e.target.value.toUpperCase(); d.color = nearestColorName(d.colorHex); } })),
         field('顏色名稱', input('color', { maxlength: 20 })),
         field('圖案', select('pattern', ['素面', '條紋', '格紋', '印花', '圓點', '拼接'].map((v) => [v, v]))),
@@ -440,13 +445,42 @@ async function processPhoto(d, src) {
   } catch (e) { toast(e.message); }
   renderCloset();
 }
+/** 橡皮擦：在預覽圖上拖曳擦掉殘留（臉、手、褲子…）。 */
+function eraserCanvas(d) {
+  const c = document.createElement('canvas'); c.className = 'eraser'; c.setAttribute('aria-label', '橡皮擦畫布：拖曳擦掉不要的部分');
+  d.eraseCanvas = c;
+  loadImage(d.image).then((img) => { c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0); });
+  let down = false;
+  const erase = (e) => {
+    const r = c.getBoundingClientRect(), sx = c.width / r.width, sy = c.height / r.height;
+    const g = c.getContext('2d'); g.save(); g.globalCompositeOperation = 'destination-out';
+    g.beginPath(); g.arc((e.clientX - r.left) * sx, (e.clientY - r.top) * sy, 14 * sx, 0, Math.PI * 2); g.fill(); g.restore();
+  };
+  c.addEventListener('pointerdown', (e) => { down = true; c.setPointerCapture(e.pointerId); erase(e); });
+  c.addEventListener('pointermove', (e) => { if (down) erase(e); });
+  c.addEventListener('pointerup', () => { down = false; });
+  return c;
+}
 function centerCrop(c) { const o = document.createElement('canvas'); o.width = Math.round(c.width / 2); o.height = Math.round(c.height / 2); o.getContext('2d').drawImage(c, c.width / 4, c.height / 4, o.width, o.height, 0, 0, o.width, o.height); return o; }
 async function runAiCutout(d) {
-  d.busy = true; d.cutMsg = '準備 AI 去背…第一次要下載模型（約 40 MB），需要 10–60 秒；照片只在你的瀏覽器處理，不會上傳。'; renderCloset();
+  d.busy = true; d.cutMsg = `AI 去背中：先辨識照片裡的「${CAT_LABEL[d.category]}」…第一次要下載模型（約 30 MB），需要 10–60 秒；照片只在你的瀏覽器處理，不會上傳。`; renderCloset();
+  const status = (t) => { const el = $('#cut-status'); if (el) el.textContent = t; };
+  await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
   try {
-    const out = await aiCutout(toCanvas(await loadImage(d.original)), (pct) => { const el = $('#cut-status'); if (el) el.textContent = `AI 去背中…下載模型 ${pct}%（第一次比較久，之後就很快）`; });
-    d.image = toDataUrl(out); d.cut = 'ai'; d.colorHex = dominantColor(out); d.color = nearestColorName(d.colorHex);
-    d.cutMsg = 'AI 去背完成。';
+    const src = toCanvas(await loadImage(d.original), 512);
+    const r = await clothesCutout(src, d.category, (pct) => status(`下載衣物辨識模型 ${pct}%（第一次比較久，之後就很快）`));
+    if (r.ok && r.person) {
+      d.image = toDataUrl(r.canvas); d.cut = 'ai'; d.colorHex = dominantColor(r.canvas); d.color = nearestColorName(d.colorHex);
+      d.cutMsg = `已去掉模特兒，只保留「${CAT_LABEL[d.category]}」。邊緣有殘留的話，可以用「橡皮擦修邊」。`;
+    } else if (!r.ok && r.person) {
+      d.cutMsg = r.reason;
+    } else {
+      // 照片裡沒有人（平拍、掛拍的商品照）→ 改用主體去背
+      status('照片裡沒有模特兒，改用主體去背…');
+      const out = await aiCutout(src, (pct) => status(`下載主體去背模型 ${pct}%…`));
+      d.image = toDataUrl(out); d.cut = 'ai'; d.colorHex = dominantColor(out); d.color = nearestColorName(d.colorHex);
+      d.cutMsg = 'AI 去背完成（平拍商品照模式）。';
+    }
   } catch (e) {
     d.cutMsg = 'AI 去背沒有成功（' + (e.message || '網路或瀏覽器不支援') + '）。可以先用快速去背或原圖。';
   }
