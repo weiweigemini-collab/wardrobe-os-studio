@@ -10,7 +10,6 @@
 .cv-safe::before{background:radial-gradient(closest-side,var(--protect) 62%,transparent 100%);filter:blur(2px)}
 .cv-safe::after{background:url('../grain.png');opacity:.55;mix-blend-mode:multiply;
   -webkit-mask-image:radial-gradient(closest-side,#000 55%,transparent 100%);mask-image:radial-gradient(closest-side,#000 55%,transparent 100%)}
-.cv[data-theme="street"] .cv-safe::after{mix-blend-mode:screen;opacity:.35}
 @media (min-width:640px){.cv-safe::before,.cv-safe::after{inset:-26% -22%}}
 
 /* 撕紙感白色底襯 */
