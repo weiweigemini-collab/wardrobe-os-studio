@@ -2,6 +2,14 @@
   "name": "wardrobe-os-studio",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node tests/style.test.mjs" },
-  "dependencies": { "opencc-js": "1.4.2" }
+  "scripts": {
+    "test": "node tests/style.test.mjs && node tests/sync.test.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.15",
+    "opencc-js": "1.4.2"
+  },
+  "devDependencies": {
+    "qrcode-generator": "^2.0.4"
+  }
 }

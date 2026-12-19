@@ -1,5 +1,7 @@
 // Wardrobe OS v5 — 前端主程式
 import { loadImage, toCanvas, quickCutout, aiCutout, clothesCutout, dominantColor, toDataUrl, trim as trimCanvas } from './cutout.js';
+import * as Sync from './sync.js';
+import qrcode from '../vendor/qrcode.mjs';
 import { CATEGORIES, CAT_LABEL, buildContext, sanitizeItems, validateOutfit, repairOutfit } from '../../shared/outfit-rules.mjs';
 
 /* ---------------- 小工具 ---------------- */
@@ -89,9 +91,10 @@ const STORE_KEY = 'wos.v5';
 let DEMO = [];
 let db = { userItems: [], hidden: [], edits: {}, looks: [], calendar: {}, wear: {} };
 function load() { try { const raw = localStorage.getItem(STORE_KEY); if (raw) db = { ...db, ...JSON.parse(raw) }; } catch {} }
+function persist() { try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); return true; } catch { return false; } }
 function save() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); return true; }
-  catch { toast('瀏覽器儲存空間滿了，請刪掉幾張照片再試'); return false; }
+  if (!persist()) { toast('瀏覽器儲存空間滿了，請刪掉幾張照片再試'); return false; }
+  Sync.track(); return true;
 }
 function wardrobe() { return [...DEMO.filter((it) => !db.hidden.includes(it.id)).map((it) => ({ ...it, ...(db.edits?.[it.id] || {}) })), ...db.userItems]; }
 function itemById(id) { return id ? wardrobe().find((it) => it.id === id) : null; }
@@ -628,6 +631,82 @@ function dayPanel() {
 }
 
 /* ---------------- 路由與啟動 ---------------- */
+/* ---------------- 跨裝置同步 ---------------- */
+function onRemoteChange() {
+  if (studio.heroId && !itemById(studio.heroId)) studio.heroId = null;
+  renderRack(); renderSentence();
+  const v = (location.hash || '#studio').slice(1);
+  // 正在去背、修整或打字時先不重畫，避免打斷；下次重畫時就會看到新資料
+  const d = closet.draft, typing = document.activeElement?.closest?.('.add-form');
+  if (v === 'closet' && !(d?.busy || d?.erasing || typing)) renderCloset();
+  if (v === 'looks') renderLooks();
+  toast('已同步其他裝置的更新');
+}
+const SYNC_LABEL = { off: '未同步', idle: '同步', syncing: '同步中…', ok: '已同步', error: '同步失敗', offline: '離線中' };
+function setupSyncUI() {
+  const btn = $('#sync-btn'), dlg = $('#sync-dialog');
+  Sync.onStatus((st) => {
+    btn.dataset.state = st.state;
+    btn.querySelector('.label').textContent = SYNC_LABEL[st.state] || '同步';
+    if (dlg.open) renderSyncDialog();
+  });
+  btn.addEventListener('click', () => { renderSyncDialog(); dlg.showModal(); });
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  // 掃 QR Code 進來：網址帶 ?join=同步碼
+  const params = new URLSearchParams(location.search), j = params.get('join');
+  if (j) {
+    params.delete('join'); history.replaceState(null, '', location.pathname + (params.toString() ? '?' + params : '') + location.hash);
+    const cur = Sync.getLink();
+    if (cur?.code === j.toUpperCase()) toast('這台已經在同步這個衣櫃了');
+    else { renderSyncDialog(j); dlg.showModal(); }
+  }
+}
+function joinUrl(code) { return `${location.origin}${location.pathname}?join=${code}`; }
+function qrNode(text) {
+  const q = qrcode(0, 'M'); q.addData(text); q.make();
+  const n = q.getModuleCount(), cell = 6, pad = 4, size = (n + pad * 2) * cell;
+  const c = document.createElement('canvas'); c.width = c.height = size; c.className = 'qr';
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, size, size); g.fillStyle = '#16130F';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) g.fillRect((x + pad) * cell, (y + pad) * cell, cell, cell);
+  c.setAttribute('role', 'img'); c.setAttribute('aria-label', '同步用的 QR Code'); return c;
+}
+function renderSyncDialog(prefill = '') {
+  const dlg = $('#sync-dialog'), link = Sync.getLink(), st = Sync.getStatus();
+  const close = h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, '關閉');
+  const wrap = h('div', { class: 'sync-body' });
+  const busy = (b, t) => { b.disabled = true; b.textContent = t; };
+  if (!link) {
+    const input = h('input', { type: 'text', value: prefill, placeholder: '例如 ABCD-2345', maxlength: 9, autocapitalize: 'characters', autocomplete: 'off', 'aria-label': '同步碼' });
+    const err = h('p', { class: 'sync-err', role: 'alert' });
+    const createBtn = h('button', { type: 'button', class: 'btn btn-pop', onclick: async () => { busy(createBtn, '建立中…'); try { await Sync.create(); renderSyncDialog(); } catch (e) { err.textContent = e.message; createBtn.disabled = false; createBtn.textContent = '建立同步碼'; } } }, '建立同步碼');
+    const joinBtn = h('button', { type: 'button', class: 'btn btn-ink', onclick: async () => { busy(joinBtn, '連線中…'); try { await Sync.join(input.value); toast('已加入，正在下載衣櫃…'); renderSyncDialog(); } catch (e) { err.textContent = e.message; joinBtn.disabled = false; joinBtn.textContent = '加入'; } } }, '加入');
+    wrap.append(
+      h('h2', {}, '在手機、平板、電腦用同一個衣櫃'),
+      h('p', { class: 'muted' }, '不用註冊帳號。在第一台裝置建立一組「同步碼」，其他裝置輸入或掃 QR Code 加入後，新增的衣服、照片、造型卡和日曆都會自動同步。'),
+      prefill ? null : h('section', { class: 'sync-step' }, h('h3', {}, '第一台裝置'), createBtn),
+      h('section', { class: 'sync-step' }, h('h3', {}, prefill ? '要加入這個衣櫃嗎？' : '已經有同步碼了'),
+        h('div', { class: 'sync-join' }, input, joinBtn),
+        prefill ? h('p', { class: 'muted small' }, '這台原本的衣物會一起合併進去，不會被刪掉。') : null),
+      err);
+  } else {
+    const url = joinUrl(link.code);
+    const when = st.at ? new Date(st.at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '';
+    const line = st.state === 'ok' ? `已同步 ${when}` : st.state === 'error' ? `同步失敗：${st.msg}` : st.state === 'offline' ? st.msg : '同步中…';
+    wrap.append(
+      h('h2', {}, '同步已開啟'),
+      h('p', { class: 'muted' }, '在其他裝置打開這個網站，掃下面的 QR Code，或按右上角「同步」輸入同步碼。'),
+      h('div', { class: 'sync-code' }, qrNode(url), h('div', {}, h('p', { class: 'kicker' }, '同步碼'), h('p', { class: 'code' }, link.code),
+        h('p', { class: 'sync-line', 'data-state': st.state }, line))),
+      h('p', { class: 'note' }, '同步碼就像鑰匙：知道的人都能看到、修改這個衣櫃，只分享給自己的裝置。'),
+      h('div', { class: 'sync-actions' },
+        h('button', { type: 'button', class: 'btn btn-ink', disabled: st.state === 'syncing', onclick: () => Sync.syncNow() }, '立即同步'),
+        h('button', { type: 'button', class: 'btn', onclick: async () => { try { await navigator.clipboard.writeText(url); toast('已複製加入連結'); } catch { prompt('複製這個連結：', url); } } }, '複製加入連結'),
+        h('button', { type: 'button', class: 'btn', onclick: () => { if (!confirm('這台裝置要停止同步嗎？資料會留在這台，但之後不會再和其他裝置同步。')) return; Sync.leave(); renderSyncDialog(); } }, '這台停止同步')));
+  }
+  wrap.append(h('div', { class: 'sync-foot' }, close));
+  dlg.replaceChildren(wrap);
+}
+
 function route() {
   const v = (location.hash || '#studio').slice(1);
   const view = ['studio', 'closet', 'looks'].includes(v) ? v : 'studio';
@@ -641,6 +720,8 @@ async function start() {
   load();
   try { DEMO = (await (await fetch('data/wardrobe.json')).json()).items; } catch { DEMO = []; toast('讀不到示範衣櫃資料'); }
   seedDemo();
+  Sync.init({ getDb: () => db, setDb: (next) => { db = { ...db, ...next }; }, persist, onRemoteChange });
+  setupSyncUI();
   if (MOCK) $('#engine').textContent = 'AI 引擎：模擬模式（?mock=1）';
   $('#allow-wish').addEventListener('change', (e) => {
     studio.allowWish = e.target.checked;
