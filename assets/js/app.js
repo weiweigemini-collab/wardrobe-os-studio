@@ -1,6 +1,7 @@
 // Wardrobe OS v5 — 前端主程式
 import { loadImage, toCanvas, quickCutout, aiCutout, clothesCutout, dominantColor, toDataUrl, trim as trimCanvas } from './cutout.js';
 import * as Sync from './sync.js';
+import { initMascot } from './mascot.js'; // 小助理「搭搭」；不要時刪掉這行即可
 import qrcode from '../vendor/qrcode.mjs';
 import { CATEGORIES, CAT_LABEL, buildContext, sanitizeItems, validateOutfit, repairOutfit } from '../../shared/outfit-rules.mjs';
 
@@ -27,6 +28,7 @@ const LOCK_SVG = (locked) => `<svg width="16" height="16" viewBox="0 0 24 24" fi
 function lockIcon(locked) { const s = document.createElement('span'); s.innerHTML = LOCK_SVG(locked); return s.firstChild; }
 const uid = () => Math.random().toString(36).slice(2, 9);
 let toastTimer;
+const emit = (type, detail = {}) => window.dispatchEvent(new CustomEvent('wos', { detail: { type, ...detail } }));
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 2600); }
 
 /* ---------------- 顏色 ---------------- */
@@ -215,7 +217,7 @@ async function generate() {
   const fill = [...studio.fill].filter((c) => c !== hero?.category);
   if (!hero && fill.length === 0) { err.textContent = '請選一件主角，或至少勾選一個要搭配的類別。'; err.hidden = false; return; }
   studio.loading = true; studio.error = null; renderStage();
-  const go = $('#go'); go.setAttribute('aria-busy', 'true'); go.textContent = 'AI 搭配中…';
+  const go = $('#go'); go.setAttribute('aria-busy', 'true'); go.textContent = 'AI 搭配中…'; emit('generate:start');
   try {
     const data = await api({ mode: 'generate', items: apiItems(), heroId: studio.heroId, fill, occasion: studio.occasion, conditions: [...studio.conditions], allowWishlist: studio.allowWish });
     // 前端再驗證一次（雙重保險）
@@ -226,8 +228,9 @@ async function generate() {
     studio.selected = null; studio.locks = { A: new Set(), B: new Set() }; studio.demo = MOCK;
     $('#engine').textContent = `AI 引擎：Groq · ${data.meta?.model || ''}${MOCK ? '（模擬模式）' : ''}`;
     $('#reply').hidden = true;
+    emit('generate:done', { names: studio.outfits.map((o) => o.name), advice: !!studio.advice });
   } catch (e) {
-    studio.error = e.message;
+    studio.error = e.message; emit('error', { msg: e.message });
   } finally {
     studio.loading = false; go.removeAttribute('aria-busy'); go.textContent = '生成兩套 →';
     renderStage();
@@ -298,7 +301,7 @@ function poster(outfit, variant) {
 
 function saveLook(outfit) {
   db.looks.unshift({ id: 'look-' + uid(), name: outfit.name, mood: outfit.mood || studio.occasion, items: { ...outfit.items }, occasion: studio.occasion, createdAt: todayISO() });
-  if (save()) toast(`已存成造型卡「${outfit.name}」，可以到「造型卡 · 日曆」排進行程`);
+  if (save()) { toast(`已存成造型卡「${outfit.name}」，可以到「造型卡 · 日曆」排進行程`); emit('look:saved', { name: outfit.name }); }
 }
 
 async function revise(command) {
@@ -314,9 +317,9 @@ async function revise(command) {
     if (data.applied?.length) studio.difference = ''; // 舊的差異說明已不準確
     studio.flash = { label: data.target, cats: data.applied };
     reply.textContent = data.reply + (data.rejected?.length ? `（${data.rejected.join('；')}）` : '');
-    renderStage();
+    renderStage(); emit('revise:done', { reply: data.reply });
     setTimeout(() => { studio.flash = null; renderStage(); }, 2400);
-  } catch (e) { reply.textContent = e.message; }
+  } catch (e) { reply.textContent = e.message; emit('error', { msg: e.message }); }
 }
 
 /* ---------------- 衣櫃貨架（工作室下方） ---------------- */
@@ -376,7 +379,7 @@ function detailPanel(it) {
       h('button', { type: 'button', class: 'btn btn-pop', onclick: () => { location.hash = '#studio'; setHero(it.id, { scroll: true }); } }, it.wishlist ? '試穿看看：用我的衣櫃搭它 →' : '以這件開始搭配 →'),
       h('div', { style: { display: 'flex', gap: '8px' } },
         h('button', { type: 'button', class: 'btn', style: { flex: 1 }, onclick: () => startEdit(it) }, '編輯'),
-        it.wishlist ? null : h('button', { type: 'button', class: 'btn', style: { flex: 1 }, onclick: () => { (db.wear[it.id] ||= []).push(todayISO()); save(); toast(`${it.name} 今天穿了，已記錄`); renderCloset(); } }, '今天穿了 ＋1'),
+        it.wishlist ? null : h('button', { type: 'button', class: 'btn', style: { flex: 1 }, onclick: () => { (db.wear[it.id] ||= []).push(todayISO()); save(); toast(`${it.name} 今天穿了，已記錄`); emit('worn'); renderCloset(); } }, '今天穿了 ＋1'),
         h('button', { type: 'button', class: 'btn', style: { flex: 1 }, onclick: () => { if (!confirm(`要從衣櫃移除「${it.name}」嗎？`)) return; if (user) db.userItems = db.userItems.filter((u) => u.id !== it.id); else db.hidden.push(it.id); save(); renderCloset(); renderRack(); renderSentence(); } }, '移除'))));
 }
 
@@ -410,7 +413,7 @@ function addForm() {
     } else db.userItems.push(item);
     if (!save()) { Object.assign(db, JSON.parse(backup)); return; }
     closet.draft = null; closet.picked = item.id; closet.tab = item.wishlist ? 'wish' : 'owned';
-    toast(editingId ? `已更新「${item.name}」` : `已加入「${item.name}」`); renderRack(); renderSentence();
+    toast(editingId ? `已更新「${item.name}」` : `已加入「${item.name}」`); emit('item:saved', { name: item.name, edit: !!editingId }); renderRack(); renderSentence();
     if (studio.outfits.length) renderStage();
     if (thenStyle) { location.hash = '#studio'; setHero(item.id, { scroll: true }); } else renderCloset();
   };
@@ -548,7 +551,7 @@ document.addEventListener('keydown', (ev) => {
 function centerCrop(c) { const o = document.createElement('canvas'); o.width = Math.round(c.width / 2); o.height = Math.round(c.height / 2); o.getContext('2d').drawImage(c, c.width / 4, c.height / 4, o.width, o.height, 0, 0, o.width, o.height); return o; }
 async function runAiCutout(d) {
   if (d.edit) finishEdit(d, true);
-  d.busy = true; d.cutMsg = `AI 去背中：先辨識照片裡的「${CAT_LABEL[d.category]}」…第一次要下載模型（約 30 MB），需要 10–60 秒；照片只在你的瀏覽器處理，不會上傳。`; renderCloset();
+  emit('cutout:start'); d.busy = true; d.cutMsg = `AI 去背中：先辨識照片裡的「${CAT_LABEL[d.category]}」…第一次要下載模型（約 30 MB），需要 10–60 秒；照片只在你的瀏覽器處理，不會上傳。`; renderCloset();
   const status = (t) => { const el = $('#cut-status'); if (el) el.textContent = t; };
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
   try {
@@ -571,9 +574,9 @@ async function runAiCutout(d) {
         : 'AI 去背完成（商品照模式）。';
     }
   } catch (e) {
-    d.cutMsg = 'AI 去背沒有成功（' + (e.message || '網路或瀏覽器不支援') + '）。可以先用快速去背或原圖。';
+    d.cutMsg = 'AI 去背沒有成功（' + (e.message || '網路或瀏覽器不支援') + '）。可以先用快速去背或原圖。'; d.cutFail = true;
   }
-  d.busy = false; renderCloset();
+  d.busy = false; renderCloset(); emit('cutout:done', { ok: !d.cutFail, msg: d.cutFail ? d.cutMsg : '' }); d.cutFail = false;
 }
 
 /* ---------------- 造型卡＋日曆 ---------------- */
@@ -631,6 +634,26 @@ function dayPanel() {
 }
 
 /* ---------------- 路由與啟動 ---------------- */
+/* ---------------- 小助理提醒（依目前資料算） ---------------- */
+function mascotTips() {
+  const items = wardrobe(), tips = [];
+  const cold = items.filter(isCold);
+  if (cold.length) {
+    const it = cold[Math.floor(Math.random() * cold.length)];
+    tips.push({ kind: 'cold', text: `「${it.name}」${wearCount(it.id) ? `已經 ${coldDays(it.id)} 天沒穿了` : '還沒穿過'}，要不要讓它當今天的主角？`, action: ['用它搭一套', () => { location.hash = '#studio'; setHero(it.id, { scroll: true }); }] });
+  }
+  const wishes = items.filter((it) => it.wishlist);
+  if (wishes.length) tips.push({ kind: 'wish', text: `願望清單有 ${wishes.length} 件。勾「試穿願望清單」，可以先看看買了之後怎麼搭。` });
+  const today = todayISO(), next = Object.keys(db.calendar).filter((d) => d >= today).sort()[0];
+  if (next) { const look = db.looks.find((l) => l.id === db.calendar[next].lookId); if (look) tips.push({ kind: 'plan', text: next === today ? `今天排的是「${look.name}」，穿完記得按「穿了！」幫衣服記次數。` : `下一個安排是 ${+next.slice(5, 7)}/${+next.slice(8)} 的「${look.name}」。` }); }
+  else tips.push({ kind: 'plan', text: '日曆還是空的。點一張造型卡，再按「排進這天」，就能先把穿搭排好。' });
+  const top = items.filter((it) => !it.wishlist).sort((a, b) => wearCount(b.id) - wearCount(a.id))[0];
+  if (top && wearCount(top.id) >= 5) tips.push({ kind: 'top', text: `你最常穿的是「${top.name}」（${wearCount(top.id)} 次），真的很百搭！` });
+  tips.push({ kind: 'how', text: '生成兩套之後，可以直接打「選 B，只換上衣」這種一句話來改。' });
+  if (!Sync.getLink()) tips.push({ kind: 'sync', text: '想用手機拍照上傳？按右上角「同步」，電腦和手機就能共用同一個衣櫃。' });
+  return tips;
+}
+
 /* ---------------- 跨裝置同步 ---------------- */
 function onRemoteChange() {
   if (studio.heroId && !itemById(studio.heroId)) studio.heroId = null;
@@ -640,7 +663,7 @@ function onRemoteChange() {
   const d = closet.draft, typing = document.activeElement?.closest?.('.add-form');
   if (v === 'closet' && !(d?.busy || d?.erasing || typing)) renderCloset();
   if (v === 'looks') renderLooks();
-  toast('已同步其他裝置的更新');
+  toast('已同步其他裝置的更新'); emit('sync:remote');
 }
 const SYNC_LABEL = { off: '未同步', idle: '同步', syncing: '同步中…', ok: '已同步', error: '同步失敗', offline: '離線中' };
 function setupSyncUI() {
@@ -714,6 +737,7 @@ function route() {
   document.querySelectorAll('.nav a').forEach((a) => { if (a.dataset.view === view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   if (view === 'closet') renderCloset();
   if (view === 'looks') renderLooks();
+  emit('route', { view });
 }
 
 async function start() {
@@ -722,6 +746,7 @@ async function start() {
   seedDemo();
   Sync.init({ getDb: () => db, setDb: (next) => { db = { ...db, ...next }; }, persist, onRemoteChange });
   setupSyncUI();
+  initMascot({ tips: mascotTips });
   if (MOCK) $('#engine').textContent = 'AI 引擎：模擬模式（?mock=1）';
   $('#allow-wish').addEventListener('change', (e) => {
     studio.allowWish = e.target.checked;

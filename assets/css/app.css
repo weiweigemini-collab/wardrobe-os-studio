@@ -281,3 +281,42 @@ html,body{overflow-x:clip}
   .day .mini{height:9px}
   .add-form input:not(.sr-only):not([type="checkbox"]):not([type="color"]),.add-form select,.add-form textarea{width:100%;box-sizing:border-box}
 }
+
+/* 小助理「搭搭」（不要時刪掉這段和 mascot.js） */
+.site-foot{display:flex;justify-content:center;padding:0 16px 120px}
+.mascot{position:fixed;right:18px;bottom:18px;z-index:40;display:flex;flex-direction:column;align-items:flex-end;gap:10px;pointer-events:none}
+.mascot>*{pointer-events:auto}
+.dd-face{position:relative;width:104px;height:104px;padding:0;border:0;background:none;cursor:pointer;filter:drop-shadow(3px 4px 0 rgba(42,30,80,.85))}
+.dd-face svg{width:100%;height:100%;display:block}
+.dd-name{position:absolute;left:50%;bottom:-6px;transform:translateX(-50%) rotate(-4deg);padding:1px 10px;border:2.5px solid #2A1E50;border-radius:999px;background:#FFE94D;color:#2A1E50;font-weight:900;font-size:13px;white-space:nowrap}
+.dd-bubble{position:relative;max-width:min(300px,calc(100vw - 40px));padding:12px 14px;border:3px solid #2A1E50;border-radius:18px 18px 4px 18px;background:#fff;color:#2A1E50;box-shadow:4px 4px 0 #FF2E93;font-size:14.5px;line-height:1.55}
+.dd-bubble[hidden]{display:none}
+.dd-text{margin:0}
+.dd-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.dd-actions:empty{display:none}
+.dd-act{padding:4px 12px;border:2px solid #2A1E50;border-radius:999px;background:#2ED8C3;color:#2A1E50;font-weight:700;font-size:13px}
+.dd-act:last-child{background:#fff}
+/* 表情切換 */
+.mascot .dd-eyes-happy,.mascot .m-happy,.mascot .m-think,.mascot .m-worry,.mascot .b-worry,.mascot .dd-sweat{display:none}
+.mascot[data-mood="happy"] .dd-eyes-open,.mascot[data-mood="happy"] .m-idle{display:none}
+.mascot[data-mood="happy"] .dd-eyes-happy,.mascot[data-mood="happy"] .m-happy{display:inline}
+.mascot[data-mood="think"] .m-idle{display:none}
+.mascot[data-mood="think"] .m-think,.mascot[data-mood="think"] .dd-sweat{display:inline}
+.mascot[data-mood="think"] .dd-iris{transform:translate(2.5px,-2.5px)}
+.mascot[data-mood="worry"] .m-idle,.mascot[data-mood="worry"] .b-idle{display:none}
+.mascot[data-mood="worry"] .m-worry,.mascot[data-mood="worry"] .b-worry{display:inline}
+.mascot.blink .dd-eyes-open{transform-box:fill-box;transform-origin:center;transform:scaleY(.1)}
+@media (prefers-reduced-motion:no-preference){
+  .dd-face{animation:dd-bob 3.2s ease-in-out infinite}
+  .mascot.talking .dd-face{animation:dd-hop .5s ease-out 1,dd-bob 3.2s ease-in-out .5s infinite}
+  .dd-bubble{animation:dd-pop .22s ease-out}
+}
+@keyframes dd-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@keyframes dd-hop{0%{transform:translateY(0) rotate(0)}40%{transform:translateY(-12px) rotate(-6deg)}100%{transform:translateY(0) rotate(0)}}
+@keyframes dd-pop{from{transform:scale(.85);opacity:0}to{transform:scale(1);opacity:1}}
+@media (max-width:640px){
+  .mascot{right:10px;bottom:10px}
+  .dd-face{width:76px;height:76px}
+  .dd-name{font-size:11px;padding:0 8px}
+  .dd-bubble{font-size:13.5px;max-width:min(260px,calc(100vw - 30px));padding:10px 12px}
+}
