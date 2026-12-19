@@ -222,3 +222,5 @@ main{max-width:1360px;margin:0 auto;padding:28px clamp(16px,4vw,48px) 80px;displ
 
 .eraser{max-width:90%;max-height:90%;cursor:crosshair;touch-action:none}
 .url-import{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+.brush-bar{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.brush-bar input[type=range]{width:90px}

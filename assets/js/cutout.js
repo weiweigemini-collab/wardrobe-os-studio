@@ -62,7 +62,7 @@ export function quickCutout(src) {
     if (n) d[i * 4 + 3] = n >= 2 ? 120 : 190;
   }
   g.putImageData(im, 0, 0);
-  return { canvas: trim(c), ok: true };
+  return { canvas: trim(c), full: c, ok: true };
 }
 
 /** 裁掉四周透明的部分，讓衣服填滿貼紙。 */
@@ -108,7 +108,9 @@ export async function aiCutout(srcCanvas, onProgress) {
     progress: (key, current, total) => { if (total) onProgress?.(Math.round((current / total) * 100), key); },
   });
   const img = await loadImage(URL.createObjectURL(out));
-  return trim(toCanvas(img));
+  const full = document.createElement('canvas'); full.width = srcCanvas.width; full.height = srcCanvas.height;
+  full.getContext('2d').drawImage(img, 0, 0, full.width, full.height);
+  return { canvas: trim(full), full };
 }
 
 /* ---------- 衣物辨識去背：去掉模特兒（臉、頭髮、手臂、腿），只留下指定類別的衣物 ----------
@@ -137,14 +139,63 @@ function getSegmenter() {
   return segPromise;
 }
 
-/** 回傳 { ok, canvas, person, reason }。person=true 代表照片裡有模特兒。 */
+/* ---------- 遮罩修整（純函式，可單獨測試） ---------- */
+function morph(src, w, h, r, takeMax) {
+  // 方形核的膨脹（max）或侵蝕（min），水平、垂直各掃一次
+  const tmp = new Uint8Array(w * h), out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let v = takeMax ? 0 : 1;
+    for (let k = Math.max(0, x - r); k <= Math.min(w - 1, x + r); k++) { const s = src[y * w + k]; if (takeMax ? s : !s) { v = takeMax ? 1 : 0; break; } }
+    tmp[y * w + x] = v;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let v = takeMax ? 0 : 1;
+    for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++) { const s = tmp[k * w + x]; if (takeMax ? s : !s) { v = takeMax ? 1 : 0; break; } }
+    out[y * w + x] = v;
+  }
+  return out;
+}
+/** 修整衣物遮罩：閉運算補齊鋸齒與條紋缺口 → 填滿內部破洞 → 去掉零碎小塊。 */
+export function refineMask(mask, w, h, personMask) {
+  const r = Math.max(2, Math.round(Math.min(w, h) * 0.012));
+  let m = morph(morph(mask, w, h, r, true), w, h, r, false);
+  // 填洞：從邊緣出發走得到的空白才是真正的背景
+  const outside = new Uint8Array(w * h), q = new Int32Array(w * h); let qh = 0, qt = 0;
+  const push = (i) => { if (!m[i] && !outside[i]) { outside[i] = 1; q[qt++] = i; } };
+  for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+  while (qh < qt) { const i = q[qh++], x = i % w, y = (i / w) | 0; if (x > 0) push(i - 1); if (x < w - 1) push(i + 1); if (y > 0) push(i - w); if (y < h - 1) push(i + w); }
+  // 只填「小」破洞，而且不填被辨識成身體（手、臉）的像素：交叉在衣服前的手不會被補回來
+  const area = m.reduce((a, v) => a + v, 0), seenH = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    if (m[i] || outside[i] || seenH[i]) continue;
+    const comp = []; qh = qt = 0; q[qt++] = i; seenH[i] = 1;
+    while (qh < qt) { const j = q[qh++]; comp.push(j); const x = j % w, y = (j / w) | 0;
+      for (const k of [x > 0 ? j - 1 : -1, x < w - 1 ? j + 1 : -1, y > 0 ? j - w : -1, y < h - 1 ? j + w : -1]) if (k >= 0 && !m[k] && !outside[k] && !seenH[k]) { seenH[k] = 1; q[qt++] = k; } }
+    if (comp.length < area * 0.02) for (const j of comp) if (!personMask?.[j]) m[j] = 1;
+  }
+  // 去掉小塊：只保留面積 ≥ 最大塊 8% 的區塊
+  const label = new Int32Array(w * h), sizes = [0];
+  for (let i = 0; i < w * h; i++) {
+    if (!m[i] || label[i]) continue;
+    const id = sizes.length; let n = 0; qh = qt = 0; q[qt++] = i; label[i] = id;
+    while (qh < qt) { const j = q[qh++]; n++; const x = j % w, y = (j / w) | 0;
+      for (const k of [x > 0 ? j - 1 : -1, x < w - 1 ? j + 1 : -1, y > 0 ? j - w : -1, y < h - 1 ? j + w : -1]) if (k >= 0 && m[k] && !label[k]) { label[k] = id; q[qt++] = k; } }
+    sizes.push(n);
+  }
+  const big = Math.max(...sizes);
+  for (let i = 0; i < w * h; i++) if (m[i] && sizes[label[i]] < big * 0.08) m[i] = 0;
+  return m;
+}
+
+/** 回傳 { ok, canvas, full, person, reason }。person=true 代表照片裡有模特兒；full 是未裁切、與原圖對齊的結果。 */
 export async function clothesCutout(srcCanvas, category, onProgress) {
   segProgress = onProgress;
   const seg = await getSegmenter();
   const w = srcCanvas.width, h = srcCanvas.height, total = w * h;
   const out = await seg(srcCanvas.toDataURL('image/png'));
   const keep = new Set(SEG_LABELS[category] || SEG_LABELS.top);
-  const alpha = new Uint8ClampedArray(total);
+  const alpha = new Uint8ClampedArray(total), personMask = new Uint8Array(total);
   let kept = 0, person = 0;
   for (const part of out) {
     const m = part.mask; if (!m) continue;
@@ -152,10 +203,13 @@ export async function clothesCutout(srcCanvas, category, onProgress) {
     if (!isKeep && !isPerson) continue;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const v = m.data[((y * sy) | 0) * m.width + ((x * sx) | 0)];
-      if (v > 127) { if (isKeep) { if (!alpha[y * w + x]) kept++; alpha[y * w + x] = 255; } else person++; }
+      if (v > 127) { if (isKeep) { if (!alpha[y * w + x]) kept++; alpha[y * w + x] = 255; } else { person++; personMask[y * w + x] = 1; } }
     }
   }
   if (kept / total < 0.01) return { ok: false, person: person / total > 0.01, reason: '這張照片裡找不到這個類別的衣物，請確認「類別」有沒有選對。' };
+  const refined = refineMask(Uint8Array.from(alpha, (v) => (v ? 1 : 0)), w, h, personMask);
+  for (let i = 0; i < total; i++) if (personMask[i] && !alpha[i] && refined[i]) { /* 閉運算只允許吃進身體 2px 內的邊緣 */ }
+  for (let i = 0; i < total; i++) alpha[i] = refined[i] ? 255 : 0;
   // 邊緣柔化（3×3 平均），再套到照片上
   const soft = new Uint8ClampedArray(total);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -168,5 +222,5 @@ export async function clothesCutout(srcCanvas, category, onProgress) {
   const im = g.getImageData(0, 0, w, h);
   for (let i = 0; i < total; i++) im.data[i * 4 + 3] = Math.min(im.data[i * 4 + 3], soft[i]);
   g.putImageData(im, 0, 0);
-  return { ok: true, canvas: trim(c), person: person / total > 0.01 };
+  return { ok: true, canvas: trim(c), full: c, person: person / total > 0.01 };
 }

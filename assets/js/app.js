@@ -1,5 +1,5 @@
 // Wardrobe OS v5 — 前端主程式
-import { loadImage, toCanvas, quickCutout, aiCutout, clothesCutout, dominantColor, toDataUrl } from './cutout.js';
+import { loadImage, toCanvas, quickCutout, aiCutout, clothesCutout, dominantColor, toDataUrl, trim as trimCanvas } from './cutout.js';
 import { CATEGORIES, CAT_LABEL, buildContext, sanitizeItems, validateOutfit, repairOutfit } from '../../shared/outfit-rules.mjs';
 
 /* ---------------- 小工具 ---------------- */
@@ -388,7 +388,8 @@ function addForm() {
   const commit = (thenStyle) => {
     if (!d.image) { toast('請先上傳一張照片'); return; }
     if (!d.name.trim()) { toast('請幫這件衣服取個名字'); return; }
-    const { original, cut, cutMsg, busy, erasing, eraseCanvas, ...clean } = d;
+    if (d.erasing) finishEdit(d, true);
+    const { original, hires, workSrc, workFull, cut, cutMsg, busy, erasing, eraseCanvas, brush, brushSize, ...clean } = d;
     const item = { ...clean, id: 'u-' + uid(), name: d.name.trim().slice(0, 60), note: (d.note || '').trim().slice(0, 200), color: d.color || nearestColorName(d.colorHex) };
     db.userItems.push(item);
     if (!save()) { db.userItems.pop(); return; }
@@ -406,9 +407,14 @@ function addForm() {
       d.original ? h('p', { class: 'cut-status', id: 'cut-status', role: 'status' }, d.cutMsg || '') : h('button', { type: 'button', class: 'btn', onclick: () => processPhoto(d, 'assets/samples/sample-shirt.jpg') }, '沒有照片？用範例試試'),
       d.original ? h('div', { class: 'cut-actions' },
         d.erasing ? null : h('button', { type: 'button', class: 'btn btn-ink', disabled: d.busy, 'aria-busy': d.busy || null, onclick: () => runAiCutout(d) }, `AI 去背：只留${CAT_LABEL[d.category]}`),
-        d.erasing ? h('button', { type: 'button', class: 'btn btn-ink', onclick: () => { d.image = d.eraseCanvas.toDataURL('image/png'); d.erasing = false; d.cutMsg = '修邊完成。'; renderCloset(); } }, '完成修邊')
-          : h('button', { type: 'button', class: 'btn', disabled: d.busy || !d.image, onclick: () => { d.erasing = true; d.cutMsg = '在圖片上拖曳，就能擦掉不要的部分（例如手、脖子、褲子）。'; renderCloset(); } }, '橡皮擦修邊'),
-        h('button', { type: 'button', class: 'btn', disabled: d.busy, onclick: () => { d.erasing = false; d.image = d.original; d.cut = 'none'; d.cutMsg = '目前使用原圖（沒有去背）。'; renderCloset(); } }, '還原原圖')) : null,
+        d.erasing ? h('button', { type: 'button', class: 'btn btn-ink', onclick: () => finishEdit(d) }, '完成修整')
+          : h('button', { type: 'button', class: 'btn', disabled: d.busy || !d.workFull, onclick: () => { d.erasing = true; d.brush = d.brush || 'erase'; d.cutMsg = '選「橡皮擦」擦掉多餘的部分（內搭、脖子、手），選「補回」把被切掉的衣服塗回來。'; renderCloset(); } }, '手動修整'),
+        d.erasing ? h('div', { class: 'brush-bar', role: 'group', 'aria-label': '筆刷' },
+          h('button', { type: 'button', class: 'chip', 'aria-pressed': d.brush === 'erase', onclick: () => { d.brush = 'erase'; renderCloset(); } }, '橡皮擦'),
+          h('button', { type: 'button', class: 'chip', 'aria-pressed': d.brush === 'restore', onclick: () => { d.brush = 'restore'; renderCloset(); } }, '補回'),
+          h('label', { class: 'muted', style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' } }, '大小', h('input', { type: 'range', min: 4, max: 40, step: 1, value: d.brushSize || 14, oninput: (e) => { d.brushSize = +e.target.value; } })),
+          h('button', { type: 'button', class: 'chip', onclick: () => { d.erasing = false; renderCloset(); } }, '取消')) : null,
+        h('button', { type: 'button', class: 'btn', disabled: d.busy, onclick: () => { d.erasing = false; d.image = d.original; d.workSrc = d.original; d.workFull = d.original; d.cut = 'none'; d.cutMsg = '目前使用原圖（沒有去背）。'; renderCloset(); } }, '還原原圖')) : null,
       h('form', { class: 'url-import', onsubmit: async (e) => { e.preventDefault(); const v = e.target.elements.url.value.trim(); if (!v) return; try { const res = await fetch(v); if (!res.ok) throw new Error(); const blob = await res.blob(); if (!blob.type.startsWith('image/')) throw new Error(); await processPhoto(d, URL.createObjectURL(blob)); } catch { toast('這個網址讀不到圖片（有些網站不允許直接讀取）。請先下載圖片再上傳。'); } } },
         h('label', { for: 'url-input', class: 'muted', style: { fontSize: '13px' } }, '或貼上商品圖片網址'),
         h('div', { style: { display: 'flex', gap: '6px' } }, h('input', { id: 'url-input', name: 'url', type: 'url', placeholder: 'https://…/jacket.jpg', style: { flex: 1, minWidth: 0, height: '40px', padding: '0 10px', border: '2px solid #15111F', borderRadius: '10px' } }), h('button', { type: 'submit', class: 'btn', style: { minHeight: '40px', padding: '0 12px' } }, '匯入')))),
@@ -437,29 +443,51 @@ async function processPhoto(d, src) {
     const img = await loadImage(src);
     const base = toCanvas(img);
     d.original = toDataUrl(base, false);
+    d.hires = toCanvas(img, 1024).toDataURL('image/jpeg', 0.9);
     const q = quickCutout(base);
+    d.workSrc = d.original; d.workFull = q.ok ? q.full.toDataURL('image/png') : null;
     if (q.ok) { d.image = toDataUrl(q.canvas); d.cut = 'quick'; d.cutMsg = '已自動去掉背景。照片裡有模特兒、或邊緣不乾淨的話，按「AI 去背」只留衣服。'; d.colorHex = dominantColor(q.canvas); }
-    else { d.image = d.original; d.cut = 'none'; d.cutMsg = q.reason; d.colorHex = dominantColor(centerCrop(base)); }
+    else { d.image = d.original; d.workFull = d.original; d.cut = 'none'; d.cutMsg = q.reason; d.colorHex = dominantColor(centerCrop(base)); }
     d.color = nearestColorName(d.colorHex);
     if (!d.name) d.name = `${d.color}${CAT_LABEL[d.category]}`;
   } catch (e) { toast(e.message); }
   renderCloset();
 }
-/** 橡皮擦：在預覽圖上拖曳擦掉殘留（臉、手、褲子…）。 */
+/** 手動修整：在未裁切、與原圖對齊的畫布上擦掉（橡皮擦）或塗回原圖（補回）。 */
 function eraserCanvas(d) {
-  const c = document.createElement('canvas'); c.className = 'eraser'; c.setAttribute('aria-label', '橡皮擦畫布：拖曳擦掉不要的部分');
+  const c = document.createElement('canvas'); c.className = 'eraser'; c.setAttribute('aria-label', '修整畫布：拖曳擦掉或補回');
   d.eraseCanvas = c;
-  loadImage(d.image).then((img) => { c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0); });
-  let down = false;
-  const erase = (e) => {
+  let srcImg = null;
+  Promise.all([loadImage(d.workFull), loadImage(d.workSrc)]).then(([cut, src]) => {
+    c.width = cut.width; c.height = cut.height; c.getContext('2d').drawImage(cut, 0, 0); srcImg = src;
+  });
+  let down = false, last = null;
+  const paint = (e) => {
     const r = c.getBoundingClientRect(), sx = c.width / r.width, sy = c.height / r.height;
-    const g = c.getContext('2d'); g.save(); g.globalCompositeOperation = 'destination-out';
-    g.beginPath(); g.arc((e.clientX - r.left) * sx, (e.clientY - r.top) * sy, 14 * sx, 0, Math.PI * 2); g.fill(); g.restore();
+    const x = (e.clientX - r.left) * sx, y = (e.clientY - r.top) * sy, rad = (d.brushSize || 14) * sx;
+    const n = last ? Math.max(1, Math.ceil(Math.hypot(x - last[0], y - last[1]) / (rad / 2))) : 1;
+    const pts = last ? Array.from({ length: n }, (_, i) => [last[0] + ((x - last[0]) * (i + 1)) / n, last[1] + ((y - last[1]) * (i + 1)) / n]) : [[x, y]];
+    const g = c.getContext('2d');
+    for (const [px, py] of pts) {
+      g.save(); g.beginPath(); g.arc(px, py, rad, 0, Math.PI * 2);
+      if (d.brush === 'restore' && srcImg) { g.clip(); g.drawImage(srcImg, 0, 0, c.width, c.height); }
+      else { g.globalCompositeOperation = 'destination-out'; g.fill(); }
+      g.restore();
+    }
+    last = [x, y];
   };
-  c.addEventListener('pointerdown', (e) => { down = true; c.setPointerCapture(e.pointerId); erase(e); });
-  c.addEventListener('pointermove', (e) => { if (down) erase(e); });
-  c.addEventListener('pointerup', () => { down = false; });
+  c.addEventListener('pointerdown', (e) => { down = true; last = null; c.setPointerCapture(e.pointerId); paint(e); });
+  c.addEventListener('pointermove', (e) => { if (down) paint(e); });
+  c.addEventListener('pointerup', () => { down = false; last = null; });
   return c;
+}
+function finishEdit(d, silent) {
+  const c = d.eraseCanvas; if (!c || !c.width) { d.erasing = false; if (!silent) renderCloset(); return; }
+  d.workFull = c.toDataURL('image/png');
+  const t = trimCanvas(c);
+  d.image = toDataUrl(t); d.colorHex = dominantColor(t); d.color = nearestColorName(d.colorHex);
+  d.erasing = false; d.cutMsg = '修整完成。';
+  if (!silent) renderCloset();
 }
 function centerCrop(c) { const o = document.createElement('canvas'); o.width = Math.round(c.width / 2); o.height = Math.round(c.height / 2); o.getContext('2d').drawImage(c, c.width / 4, c.height / 4, o.width, o.height, 0, 0, o.width, o.height); return o; }
 async function runAiCutout(d) {
@@ -467,18 +495,19 @@ async function runAiCutout(d) {
   const status = (t) => { const el = $('#cut-status'); if (el) el.textContent = t; };
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
   try {
-    const src = toCanvas(await loadImage(d.original), 512);
+    const src = toCanvas(await loadImage(d.hires || d.original), 768);
+    d.workSrc = src.toDataURL('image/jpeg', 0.92);
     const r = await clothesCutout(src, d.category, (pct) => status(`下載衣物辨識模型 ${pct}%（第一次比較久，之後就很快）`));
     if (r.ok && r.person) {
-      d.image = toDataUrl(r.canvas); d.cut = 'ai'; d.colorHex = dominantColor(r.canvas); d.color = nearestColorName(d.colorHex);
-      d.cutMsg = `已去掉模特兒，只保留「${CAT_LABEL[d.category]}」。邊緣有殘留的話，可以用「橡皮擦修邊」。`;
+      d.image = toDataUrl(r.canvas); d.workFull = r.full.toDataURL('image/png'); d.cut = 'ai'; d.colorHex = dominantColor(r.canvas); d.color = nearestColorName(d.colorHex);
+      d.cutMsg = `已去掉模特兒，只保留「${CAT_LABEL[d.category]}」。有多出來的（例如內搭）或被切掉的部分，按「手動修整」用橡皮擦或補回筆修。`;
     } else if (!r.ok && r.person) {
       d.cutMsg = r.reason;
     } else {
       // 照片裡沒有人（平拍、掛拍的商品照）→ 改用主體去背
       status('照片裡沒有模特兒，改用主體去背…');
       const out = await aiCutout(src, (pct) => status(`下載主體去背模型 ${pct}%…`));
-      d.image = toDataUrl(out); d.cut = 'ai'; d.colorHex = dominantColor(out); d.color = nearestColorName(d.colorHex);
+      d.image = toDataUrl(out.canvas); d.workFull = out.full.toDataURL('image/png'); d.cut = 'ai'; d.colorHex = dominantColor(out.canvas); d.color = nearestColorName(d.colorHex);
       d.cutMsg = 'AI 去背完成（平拍商品照模式）。';
     }
   } catch (e) {
