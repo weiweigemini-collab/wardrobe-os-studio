@@ -555,14 +555,17 @@ async function runAiCutout(d) {
     if (r.ok && r.person) {
       d.image = toDataUrl(r.canvas); d.workFull = r.full.toDataURL('image/png'); d.cut = 'ai'; d.colorHex = dominantColor(r.canvas); d.color = nearestColorName(d.colorHex);
       d.cutMsg = `已去掉模特兒，只保留「${CAT_LABEL[d.category]}」。有多出來的（例如內搭）或被切掉的部分，按「手動修整」用橡皮擦或補回筆修。`;
-    } else if (!r.ok && r.person) {
-      d.cutMsg = r.reason;
     } else {
-      // 照片裡沒有人（平拍、掛拍的商品照）→ 改用主體去背
-      status('照片裡沒有模特兒，改用主體去背…');
+      // 兩種情況改用「主體去背」：
+      // 1. 照片裡沒有人（平拍、掛拍的商品照）
+      // 2. 衣物辨識模型不認得這類東西（例如戒指、項鍊、手錶、耳環，它只認得帽子、包包、皮帶、圍巾、墨鏡）
+      const onModel = !r.ok && r.person;
+      status(onModel ? `衣物辨識認不出這個「${CAT_LABEL[d.category]}」，改用主體去背…` : '照片裡沒有模特兒，改用主體去背…');
       const out = await aiCutout(src, (pct) => status(`下載主體去背模型 ${pct}%…`));
       d.image = toDataUrl(out.canvas); d.workFull = out.full.toDataURL('image/png'); d.cut = 'ai'; d.colorHex = dominantColor(out.canvas); d.color = nearestColorName(d.colorHex);
-      d.cutMsg = 'AI 去背完成（平拍商品照模式）。';
+      d.cutMsg = onModel
+        ? `AI 去背完成（主體模式）。衣物辨識模型認不出這件${CAT_LABEL[d.category]}，所以改成保留照片的主體；如果手或身體也被留下來，按「手動修整」擦掉就好。`
+        : 'AI 去背完成（商品照模式）。';
     }
   } catch (e) {
     d.cutMsg = 'AI 去背沒有成功（' + (e.message || '網路或瀏覽器不支援') + '）。可以先用快速去背或原圖。';
