@@ -243,6 +243,7 @@ async function generate(req) {
     if (outfits.length === 2 && sameOutfit(outfits[0], outfits[1], ctx)) outfits[1] = diversify(outfits[0], outfits[1], ctx);
   }
 
+  outfits = outfits.map((o) => ({ ...o, reasons: checkReasons(o.reasons, o.items, ctx.byId) }));
   const single = combos <= 1 || outfits.length === 1;
   return {
     outfits: single ? outfits.slice(0, 1) : outfits,
@@ -251,6 +252,27 @@ async function generate(req) {
     purchaseAdvice: outfits.some((o) => Object.values(o.items).some((id) => ctx.byId[id]?.wishlist)) ? toTW(json.purchaseAdvice || '').slice(0, 200) || null : null,
     meta: { model, combos, retried, repaired },
   };
+}
+
+// 檢查理由有沒有跟標籤矛盾（例如「輕薄透氣，冷氣房不會冷」、拿好走 1 分的鞋說適合久走），有就換成依資料寫的句子
+const WARM_CLAIM = /保暖|不會冷|不怕冷|禦寒|暖和/;
+const LIGHT_WORD = /輕薄|透氣|涼爽|清涼|薄/;
+const WALK_CLAIM = /好走|久走|走很久|走一整天|逛一整天|不累腳/;
+export function checkReasons(reasons, items, byId) {
+  const list = Object.values(items || {}).map((id) => byId[id]).filter(Boolean);
+  const warmest = list.slice().sort((a, b) => (b.warmth || 0) - (a.warmth || 0))[0];
+  const shoe = list.find((it) => it.category === 'shoes');
+  const used = new Set();
+  const fix = (r) => {
+    const warmBad = WARM_CLAIM.test(r) && (LIGHT_WORD.test(r) || !warmest || (warmest.warmth || 0) < 2);
+    const walkBad = WALK_CLAIM.test(r) && shoe && (shoe.walk || 0) < 2;
+    if (!warmBad && !walkBad) return r;
+    if (warmBad && warmest && warmest.warmth >= 2 && !used.has('warm')) { used.add('warm'); return `${warmest.name}負責保暖，待在冷氣房也不怕冷。`; }
+    if (walkBad) { used.add('walk'); return `${shoe.name}偏重造型，要走很久的話可以換雙好走的鞋。`; }
+    return null;
+  };
+  const out = (reasons || []).map(fix).filter(Boolean);
+  return out.length ? out : reasons || [];
 }
 
 function normalizeOutfits(json, combos) {
@@ -281,7 +303,7 @@ async function revise(req) {
     ...outfit,
     label: LABELS[idx],
     name: applied.length ? toTW(json.name || outfit.name).slice(0, 20) : outfit.name,
-    reasons: applied.length ? (json.reasons || []).map((s) => toTW(s).slice(0, 80)).slice(0, 3) : undefined,
+    reasons: applied.length ? checkReasons((json.reasons || []).map((s) => toTW(s).slice(0, 80)).slice(0, 3), outfit.items, ctx.byId) : undefined,
   };
   return {
     target: LABELS[idx],

@@ -117,3 +117,12 @@ console.log('✓ 簡體字與中國用語 → 台灣繁體');
 delete process.env.GROQ_API_KEY;
 r = await post(base); assert.equal(r.status, 503); console.log('✓ 沒設定金鑰 → 清楚的錯誤訊息');
 console.log('\n全部通過');
+
+// 理由矛盾檢查
+{
+  const { checkReasons } = await import('../netlify/functions/style.mjs');
+  const byId = { t2: { id: 't2', name: '白色條紋 T 恤', category: 'top', warmth: 1 }, o1: { id: 'o1', name: '酒紅皮革外套', category: 'outerwear', warmth: 2 }, s1: { id: 's1', name: '黑色樂福鞋', category: 'shoes', walk: 1 } };
+  const r = checkReasons(['條紋 T 恤輕薄透氣，冷氣房不會冷', '酒紅色呼應主角', '樂福鞋好走，逛一整天沒問題'], { top: 't2', outerwear: 'o1', shoes: 's1' }, byId);
+  if (r[0] !== '酒紅皮革外套負責保暖，待在冷氣房也不怕冷。' || r[1] !== '酒紅色呼應主角' || !r[2].includes('換雙好走的鞋')) throw new Error('理由檢查失敗：' + JSON.stringify(r));
+  console.log('理由矛盾檢查通過');
+}
