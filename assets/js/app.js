@@ -438,7 +438,7 @@ async function processPhoto(d, src) {
     const base = toCanvas(img);
     d.original = toDataUrl(base, false);
     const q = quickCutout(base);
-    if (q.ok) { d.image = toDataUrl(q.canvas); d.cut = 'quick'; d.cutMsg = '已自動去背。邊緣不夠乾淨的話，按「AI 精準去背」。'; d.colorHex = dominantColor(q.canvas); }
+    if (q.ok) { d.image = toDataUrl(q.canvas); d.cut = 'quick'; d.cutMsg = '已自動去掉背景。照片裡有模特兒、或邊緣不乾淨的話，按「AI 去背」只留衣服。'; d.colorHex = dominantColor(q.canvas); }
     else { d.image = d.original; d.cut = 'none'; d.cutMsg = q.reason; d.colorHex = dominantColor(centerCrop(base)); }
     d.color = nearestColorName(d.colorHex);
     if (!d.name) d.name = `${d.color}${CAT_LABEL[d.category]}`;

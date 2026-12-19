@@ -37,7 +37,7 @@ export function quickCutout(src) {
   const ch = [0, 1, 2].map((k) => border.map((p) => d[p * 4 + k]).sort((a, b) => a - b)[border.length >> 1]);
   const T = 34;
   const near = border.filter((p) => dist(d[p * 4], d[p * 4 + 1], d[p * 4 + 2], ...ch) < T * 1.6).length / border.length;
-  if (near < 0.55) return { canvas: c, ok: false, reason: '背景顏色太多變，快速去背沒辦法處理，請試試「AI 精準去背」。' };
+  if (near < 0.55) return { canvas: c, ok: false, reason: '背景顏色太多變，快速去背沒辦法處理，請按「AI 去背」。' };
   // 2. 從邊緣往內填滿，跟背景色接近的就移除（容許背景有一點漸層）
   const seen = new Uint8Array(w * h), queue = new Int32Array(w * h); let qh = 0, qt = 0;
   for (const p of border) if (!seen[p] && dist(d[p * 4], d[p * 4 + 1], d[p * 4 + 2], ...ch) < T * 1.6) { seen[p] = 1; queue[qt++] = p; }
@@ -53,7 +53,7 @@ export function quickCutout(src) {
     }
   }
   const removed = qt / (w * h);
-  if (removed < 0.08 || removed > 0.95) return { canvas: c, ok: false, reason: '找不到明顯的背景，請試試「AI 精準去背」。' };
+  if (removed < 0.08 || removed > 0.95) return { canvas: c, ok: false, reason: '找不到明顯的背景，請按「AI 去背」。' };
   // 3. 邊緣柔化：緊鄰背景的像素半透明
   const a = new Uint8ClampedArray(w * h); for (let i = 0; i < w * h; i++) a[i] = d[i * 4 + 3];
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
