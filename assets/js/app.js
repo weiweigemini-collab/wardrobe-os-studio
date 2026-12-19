@@ -274,6 +274,7 @@ async function revise(command) {
     const prev = studio.outfits[idx];
     studio.outfits[idx] = { ...prev, ...data.outfit, mood: prev.mood, reasons: data.outfit.reasons?.length ? data.outfit.reasons : prev.reasons };
     if (data.selected) studio.selected = data.selected;
+    if (data.applied?.length) studio.difference = ''; // 舊的差異說明已不準確
     studio.flash = { label: data.target, cats: data.applied };
     reply.textContent = data.reply + (data.rejected?.length ? `（${data.rejected.join('；')}）` : '');
     renderStage();

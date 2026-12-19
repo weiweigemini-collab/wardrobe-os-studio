@@ -64,7 +64,18 @@ const REVISE_SCHEMA = {
 const SYSTEM = `你是 Wardrobe OS 的穿搭造型師，只能使用使用者衣櫃裡「候選清單」的單品，絕對不可以虛構衣物或 ID。
 用繁體中文（台灣用語）回答，語氣親切、具體。
 搭配理由要引用單品的顏色、圖案、版型、材質標籤，說明它如何回應場合與穿著條件。
-每點理由 40 字以內，每套給 3 點。只輸出符合 JSON schema 的內容。`;
+每點理由 40 字以內，每套給 3 點。只輸出符合 JSON schema 的內容。
+理由必須跟單品標籤一致：好走分數 1 的鞋不能說「適合久走」，保暖分數 1 的上衣不能說「保暖」。`;
+
+// 把常見的穿著條件轉成明確的挑選規則，避免 AI 只是嘴上說「舒適」
+const CONDITION_RULES = [
+  [/走|逛|久站|通勤/, '兩套的鞋子都優先選「好走」2 分以上，避免好走 1 分的鞋'],
+  [/冷氣|冷|保暖|寒/, '至少一層單品「保暖」2 分以上'],
+  [/熱|悶/, '避免保暖 3 分的單品'],
+  [/正式|面試|上班/, '優先選「正式」2–3 分的單品'],
+  [/雨/, '避免淺色布鞋與容易濕的材質，優先皮革或深色'],
+  [/低調/, '以黑、白、灰、米等中性色為主，圖案越少越好'],
+];
 
 function itemLine(it) {
   const tags = [it.color, it.pattern, it.fit, it.material, it.season].filter(Boolean).join('、');
@@ -76,13 +87,14 @@ function generatePrompt(ctx, req, combos) {
   return [
     `場合：${req.occasion || '日常'}`,
     req.conditions.length ? `穿著條件：${req.conditions.join('、')}` : '穿著條件：無特別要求',
+    ...CONDITION_RULES.filter(([re]) => req.conditions.some((c) => re.test(c)) || re.test(req.occasion)).map(([, rule]) => `挑選規則：${rule}`),
     req.weather ? `天氣：${req.weather}` : '',
     ctx.hero ? `主角單品（兩套都必須包含，不可更換）：${ctx.hero.id}｜${ctx.hero.name}` : '沒有指定主角單品。',
     `每套必須「剛好」包含這些類別各一件：${ctx.slots.map((c) => `${CAT_LABEL[c]}(${c})`).join('、')}，不能多也不能少。`,
     combos > 1
       ? '請給兩套風格明顯不同的造型 A 與 B（label 分別為 "A"、"B"），至少一件單品不同；用 difference 一句話說明兩套的差異（顏色、圖案或版型）。limitation 填 null。'
       : '衣櫃目前只能組出一套符合條件的搭配：只給 A 一套，difference 填空字串，limitation 用一句話說明原因。',
-    'name 是 2–6 字的造型名稱，mood 是 8–16 字的一句風格描述。',
+    'name 是 3–6 字、自然好懂的造型名稱（例如「俐落看展」「復古賽車」「暖灰通勤」），mood 是 8–16 字的一句風格描述。',
     '',
     '候選清單（格式：ID｜名稱｜類別｜標籤｜1–3 分數）：',
     ...lines,
