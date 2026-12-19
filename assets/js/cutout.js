@@ -172,7 +172,7 @@ export function refineMask(mask, w, h, personMask) {
     const comp = []; qh = qt = 0; q[qt++] = i; seenH[i] = 1;
     while (qh < qt) { const j = q[qh++]; comp.push(j); const x = j % w, y = (j / w) | 0;
       for (const k of [x > 0 ? j - 1 : -1, x < w - 1 ? j + 1 : -1, y > 0 ? j - w : -1, y < h - 1 ? j + w : -1]) if (k >= 0 && !m[k] && !outside[k] && !seenH[k]) { seenH[k] = 1; q[qt++] = k; } }
-    if (comp.length < area * 0.02) for (const j of comp) if (!personMask?.[j]) m[j] = 1;
+    if (comp.length < area * 0.004) for (const j of comp) if (!personMask?.[j]) m[j] = 1;
   }
   // 去掉小塊：只保留面積 ≥ 最大塊 8% 的區塊
   const label = new Int32Array(w * h), sizes = [0];
