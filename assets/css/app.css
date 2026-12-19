@@ -252,3 +252,32 @@ main{max-width:1360px;margin:0 auto;padding:28px clamp(16px,4vw,48px) 80px;displ
 .sync-foot{display:flex;justify-content:flex-end}
 .small{font-size:13px}
 @media (max-width:640px){.sync-btn .label{font-size:13px}.sync-code{justify-content:center;text-align:center}}
+
+/* 手機版：長名稱不能把版面撐寬（撐寬後手機瀏覽器會整頁縮小） */
+html,body{overflow-x:clip}
+.slot{max-width:100%;min-width:0}
+.slot select{min-width:0;max-width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.slot-hero{display:flex;width:100%;box-sizing:border-box}
+.slot-hero select{flex:1 1 auto}
+.slot-hero img,.slot-hero svg{flex:none}
+
+/* 手機版版面 */
+@media (max-width:640px){
+  .topbar{display:grid;grid-template-columns:1fr auto;gap:10px;padding:10px 14px}
+  .brand{grid-column:1}
+  .brand-mark{width:34px;height:34px;font-size:16px}
+  .brand-name{font-size:17px}
+  .sync-btn{grid-column:2;grid-row:1;justify-self:end;min-height:38px;padding:0 12px}
+  .engine{display:none}
+  .nav{grid-column:1/-1;flex-wrap:nowrap;gap:6px}
+  .nav a{flex:1 1 auto;text-align:center;padding:8px 6px;font-size:14px;white-space:nowrap}
+  main{padding:18px 12px 64px;gap:20px}
+  .view{gap:20px}
+  /* 日曆：格子變矮，只留色條，名字放在下方的當天卡片 */
+  .cal-grid{gap:4px}
+  .day{min-height:52px;padding:4px;border-radius:9px}
+  .day .t{display:none}
+  .day .n{font-size:13px}
+  .day .mini{height:9px}
+  .add-form input:not(.sr-only):not([type="checkbox"]):not([type="color"]),.add-form select,.add-form textarea{width:100%;box-sizing:border-box}
+}

@@ -601,7 +601,7 @@ function renderLooks() {
   view.append(h('div', { class: 'looks-layout' }, cal, dayPanel()));
 
   view.append(h('section', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } },
-    h('div', { class: 'section-head' }, h('h2', {}, '造型卡 ', h('span', { class: 'display muted', style: { fontSize: '16px' } }, String(db.looks.length))), h('p', { class: 'muted', style: { margin: 0, fontSize: '14px' } }, '點一張卡，再按右側的「排進這天」')),
+    h('div', { class: 'section-head' }, h('h2', {}, '造型卡 ', h('span', { class: 'display muted', style: { fontSize: '16px' } }, String(db.looks.length))), h('p', { class: 'muted', style: { margin: 0, fontSize: '14px' } }, '點一張卡，再按「排進這天」')),
     db.looks.length ? h('div', { class: 'cards' }, ...db.looks.map((l, i) => lookCard(l, i))) : h('div', { class: 'placeholder' }, h('h2', {}, '還沒有造型卡'), h('p', {}, '在工作室按「存成造型卡」，就會出現在這裡。'))));
 }
 function lookCard(look, i) {
