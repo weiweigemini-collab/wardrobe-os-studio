@@ -42,9 +42,10 @@ function paletteOf(outfit) {
   const map = new Map();
   for (const c of CATEGORIES) {
     const it = itemById(outfit.items[c]); if (!it) continue;
-    const key = it.colorHex.toUpperCase();
+    const name = it.color || nearestColorName(it.colorHex);
+    const key = name; // 同名顏色（例如兩種白）合併成一格
     const prev = map.get(key);
-    map.set(key, { hex: key, name: prev?.name || it.color || nearestColorName(key), w: (prev?.w || 0) + weight[c] });
+    map.set(key, { hex: prev?.hex || it.colorHex.toUpperCase(), name, w: (prev?.w || 0) + weight[c] });
   }
   return [...map.values()];
 }
