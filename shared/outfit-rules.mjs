@@ -19,13 +19,14 @@ export function sanitizeItems(raw) {
     seen.add(id);
     out.push({
       id,
-      name: clip(it.name, 40) || id,
+      name: clip(it.name, 60) || id,
       category: it.category,
       color: clip(it.color, 20),
       colorHex: /^#[0-9a-fA-F]{6}$/.test(it.colorHex || '') ? it.colorHex : '#888888',
-      pattern: clip(it.pattern, 12),
-      fit: clip(it.fit, 12),
-      material: clip(it.material, 12),
+      pattern: clip(it.pattern, 20),
+      fit: clip(it.fit, 20),
+      material: clip(it.material, 30),
+      note: clip(it.note, 200),
       season: clip(it.season, 12),
       walk: clamp3(it.walk),
       warmth: clamp3(it.warmth),
@@ -52,7 +53,9 @@ export function buildContext({ items, heroId, fill, allowWishlist, locks }) {
   for (const c of slots) {
     candidates[c] = hero && c === hero.category ? [hero] : usable.filter((it) => it.category === c);
   }
-  return { byId, hero, slots, candidates, locks: locks || {} };
+  // 試穿模式：允許願望清單、主角不是願望單品、而且某個類別有願望單品可放 → 每套至少要有一件願望單品
+  const requireWish = !!allowWishlist && !hero?.wishlist && slots.some((c) => !(hero && c === hero.category) && candidates[c].some((it) => it.wishlist));
+  return { byId, hero, slots, candidates, locks: locks || {}, requireWish };
 }
 
 /** 衣櫃最多能組出幾種不同的搭配（主角固定時）。 */
@@ -89,6 +92,7 @@ export function validateOutfit(outfit, ctx) {
     if (!ctx.slots.includes(c)) errors.push(`${outfit.label} 多了不需要的類別：${CAT_LABEL[c]}`);
   }
   if (ctx.hero && items[ctx.hero.category] !== ctx.hero.id) errors.push(`${outfit.label} 沒有保留主角單品 ${ctx.hero.name}`);
+  if (ctx.requireWish && !ctx.slots.some((c) => ctx.byId[items[c]]?.wishlist)) errors.push(`${outfit.label} 沒有放進任何願望清單單品（試穿模式每套都要有）`);
   return errors;
 }
 
@@ -118,6 +122,10 @@ export function repairOutfit(outfit, ctx, avoid = {}) {
       items[c] = (pool.find((it) => it.id !== avoid[c]) || pool[0])?.id;
     }
   }
+  if (ctx.requireWish && !ctx.slots.some((c) => ctx.byId[items[c]]?.wishlist)) {
+    const c = ctx.slots.find((k) => !(ctx.hero && k === ctx.hero.category) && ctx.candidates[k].some((it) => it.wishlist));
+    if (c) items[c] = ctx.candidates[c].find((it) => it.wishlist).id;
+  }
   return { ...outfit, items };
 }
 
@@ -125,6 +133,7 @@ export function repairOutfit(outfit, ctx, avoid = {}) {
 export function diversify(a, b, ctx) {
   for (const c of ctx.slots) {
     if (ctx.hero && c === ctx.hero.category) continue;
+    if (ctx.byId[b.items[c]]?.wishlist) continue; // 不要把試穿中的願望單品換掉
     const alt = ctx.candidates[c].find((it) => it.id !== a.items[c]);
     if (alt) return { ...b, items: { ...b.items, [c]: alt.id } };
   }

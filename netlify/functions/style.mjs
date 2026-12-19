@@ -42,8 +42,9 @@ const GENERATE_SCHEMA = {
     },
     difference: { type: 'string' },
     limitation: { type: ['string', 'null'] },
+    purchaseAdvice: { type: ['string', 'null'] },
   },
-  required: ['outfits', 'difference', 'limitation'],
+  required: ['outfits', 'difference', 'limitation', 'purchaseAdvice'],
   additionalProperties: false,
 };
 const REVISE_SCHEMA = {
@@ -79,7 +80,7 @@ const CONDITION_RULES = [
 
 function itemLine(it) {
   const tags = [it.color, it.pattern, it.fit, it.material, it.season].filter(Boolean).join('、');
-  return `- ${it.id}｜${it.name}｜${CAT_LABEL[it.category]}｜${tags}｜好走${it.walk} 保暖${it.warmth} 正式${it.formality}${it.wishlist ? '｜願望清單（尚未購買）' : ''}`;
+  return `- ${it.id}｜${it.name}｜${CAT_LABEL[it.category]}｜${tags}｜好走${it.walk} 保暖${it.warmth} 正式${it.formality}${it.note ? `｜備註：${it.note}` : ''}${it.wishlist ? '｜願望清單（尚未購買）' : ''}`;
 }
 
 function generatePrompt(ctx, req, combos) {
@@ -94,6 +95,9 @@ function generatePrompt(ctx, req, combos) {
     combos > 1
       ? '請給兩套風格明顯不同的造型 A 與 B（label 分別為 "A"、"B"），至少一件單品不同；用 difference 一句話說明兩套的差異（顏色、圖案或版型）。limitation 填 null。'
       : '衣櫃目前只能組出一套符合條件的搭配：只給 A 一套，difference 填空字串，limitation 用一句話說明原因。',
+    ctx.requireWish ? '試穿模式：使用者想先看看「願望清單（尚未購買）」單品搭起來的效果再決定要不要買。A 與 B 兩套都必須至少包含一件願望清單單品，最好用兩種不同風格搭它。' : '',
+    ctx.hero?.wishlist ? '主角是使用者還沒買的願望清單單品，請用衣櫃裡現有的衣服搭它，幫助判斷值不值得買。' : '',
+    '如果搭配裡有願望清單單品，purchaseAdvice 用 1–2 句具體評估值不值得買（能和衣櫃裡哪些現有單品搭、補足了什麼、要注意什麼）；沒有用到就填 null。',
     'name 是 3–6 字、自然好懂的造型名稱（例如「俐落看展」「復古賽車」「暖灰通勤」），mood 是 8–16 字的一句風格描述。',
     '',
     '候選清單（格式：ID｜名稱｜類別｜標籤｜1–3 分數）：',
@@ -178,7 +182,7 @@ function httpError(status, message) {
 function readRequest(body) {
   const items = sanitizeItems(body.items);
   const fill = (Array.isArray(body.fill) ? body.fill : []).filter((c) => CATEGORIES.includes(c));
-  const conditions = (Array.isArray(body.conditions) ? body.conditions : []).map((s) => String(s).slice(0, 40)).slice(0, 8);
+  const conditions = (Array.isArray(body.conditions) ? body.conditions : []).map((s) => String(s).slice(0, 40)).slice(0, 10);
   return {
     mode: body.mode === 'revise' ? 'revise' : 'generate',
     items,
@@ -188,7 +192,7 @@ function readRequest(body) {
     conditions,
     weather: String(body.weather || '').slice(0, 40),
     allowWishlist: body.allowWishlist === true,
-    command: String(body.command || '').slice(0, 120),
+    command: String(body.command || '').slice(0, 200),
     lockedCats: (Array.isArray(body.lockedCats) ? body.lockedCats : []).filter((c) => CATEGORIES.includes(c)),
     locks: Object.fromEntries(LABELS.map((l) => [l, (Array.isArray(body.locks?.[l]) ? body.locks[l] : []).filter((c) => CATEGORIES.includes(c))])),
     current: Array.isArray(body.current)
@@ -233,6 +237,7 @@ async function generate(req) {
     outfits: single ? outfits.slice(0, 1) : outfits,
     difference: single ? '' : String(json.difference || ''),
     limitation: single ? (json.limitation || '衣櫃目前只能組出這一套符合條件的搭配。') : null,
+    purchaseAdvice: outfits.some((o) => Object.values(o.items).some((id) => ctx.byId[id]?.wishlist)) ? String(json.purchaseAdvice || '').slice(0, 200) || null : null,
     meta: { model, combos, retried, repaired },
   };
 }
@@ -283,7 +288,7 @@ export default async (request) => {
   let body;
   try {
     const text = await request.text();
-    if (text.length > 60000) return json({ error: '資料太大' }, 413);
+    if (text.length > 150000) return json({ error: '資料太大' }, 413);
     body = JSON.parse(text);
   } catch {
     return json({ error: '請求格式錯誤' }, 400);

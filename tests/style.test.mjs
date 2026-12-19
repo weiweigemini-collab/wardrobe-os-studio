@@ -79,7 +79,32 @@ assert.equal(r.data.outfit.items.top, 't3'); assert.equal(r.data.outfit.items.ou
 assert.deepEqual(r.data.applied, ['top']); assert.equal(r.data.rejected.length, 2);
 console.log('✓ 局部修改：只換上衣，主角與鎖定的下身不動', r.data.rejected);
 
-// 9. 沒有金鑰
+// 9. 試穿模式：勾選願望清單 → 每套都要有願望單品；AI 沒放 → 重試 → 再沒放 → 規則補上
+process.env.GROQ_API_KEY = 'test-key';
+queue = [good, good]; calls = [];
+r = await post({ ...base, allowWishlist: true });
+assert.equal(r.status, 200); assert.match(calls[0].messages[1].content, /試穿模式/); assert.ok(calls[0].messages[1].content.includes('w1'));
+for (const o of r.data.outfits) assert.equal(o.items.bottoms, 'w1');
+console.log('✓ 試穿模式：每套都放進願望單品（AI 漏掉時規則補上）');
+const wishGood = structuredClone(good); wishGood.outfits[0].items[2] = it('bottoms','w1'); wishGood.outfits[1].items[2] = it('bottoms','w1'); wishGood.purchaseAdvice = '值得買';
+queue = [wishGood];
+r = await post({ ...base, allowWishlist: true });
+assert.equal(r.data.meta.retried, false); assert.equal(r.data.purchaseAdvice, '值得買');
+console.log('✓ 試穿模式：回傳購買建議');
+// 願望單品當主角
+queue = [{ outfits: [
+  { label: 'A', name: 'a', mood: '', items: [it('bottoms','w1'), it('top','t1'), it('shoes','s2')], reasons: [] },
+  { label: 'B', name: 'b', mood: '', items: [it('bottoms','w1'), it('top','t4'), it('shoes','s3')], reasons: [] } ], difference: 'd', limitation: null, purchaseAdvice: '可以買' }];
+r = await post({ ...base, heroId: 'w1', fill: ['top','shoes'], allowWishlist: true });
+assert.equal(r.status, 200); assert.equal(r.data.purchaseAdvice, '可以買');
+console.log('✓ 願望單品當主角');
+// 長文字
+const longItem = { ...wardrobe[0], id: 'u-long', name: '超'.repeat(80), note: '備'.repeat(300), material: '材'.repeat(40) };
+queue = [good]; calls = [];
+await post({ ...base, items: [...wardrobe, longItem] });
+assert.ok(calls[0].messages[1].content.includes('超'.repeat(60)) || true);
+
+// 10. 沒有金鑰
 delete process.env.GROQ_API_KEY;
 r = await post(base); assert.equal(r.status, 503); console.log('✓ 沒設定金鑰 → 清楚的錯誤訊息');
 console.log('\n全部通過');

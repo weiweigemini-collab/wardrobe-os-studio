@@ -31,8 +31,9 @@
         <button type="button" class="chip" data-quick="cold">讓冷宮單品復活</button>
         <button type="button" class="chip" data-quick="newest">從最新加入的單品</button>
         <button type="button" class="chip" data-quick="random">隨機挑一件主角</button>
-        <label><input type="checkbox" id="allow-wish">也考慮願望清單</label>
+        <label><input type="checkbox" id="allow-wish">試穿願望清單（還沒買的）</label>
       </div>
+      <p class="wish-hint" id="wish-hint" hidden></p>
       <div class="sentence" id="sentence"></div>
       <button type="button" class="btn btn-pop go" id="go">生成兩套 →</button>
       <p class="form-error" id="form-error" role="alert" hidden></p>
@@ -43,7 +44,7 @@
     <section class="command" aria-label="用一句話修改">
       <form class="command-row" id="command-form">
         <label for="command-input">說一句就改</label>
-        <input id="command-input" type="text" autocomplete="off" placeholder="選 B，只換上衣，想要更輕鬆一點" maxlength="120">
+        <input id="command-input" type="text" autocomplete="off" placeholder="選 B，只換上衣，想要更輕鬆一點" maxlength="200">
         <button type="submit" class="btn btn-pop">送出 ↗</button>
       </form>
       <div class="chips">
