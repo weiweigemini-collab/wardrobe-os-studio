@@ -3,13 +3,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node tests/style.test.mjs && node tests/sync.test.mjs"
+    "test": "node tests/style.test.mjs && node tests/sync.test.mjs",
+    "build:cover": "tailwindcss -c tailwind.config.cjs -i assets/css/cover.src.css -o assets/css/cover.css --minify"
   },
   "dependencies": {
     "@netlify/blobs": "^11.1.15",
     "opencc-js": "1.4.2"
   },
   "devDependencies": {
-    "qrcode-generator": "^2.0.4"
+    "qrcode-generator": "^2.0.4",
+    "tailwindcss": "^3.4.19"
   }
 }

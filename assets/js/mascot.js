@@ -186,7 +186,9 @@ function mount() {
   blink();
   // 點畫面其他地方就收起泡泡，避免擋住按鈕
   document.addEventListener('pointerdown', (e) => { if (root && !root.contains(e.target) && !bubble.hidden) quiet(); }, true);
-  setTimeout(() => say(greeting(), { mood: 'happy', actions: [['看小提醒', tip], ['收起', quiet]], stay: 9000 }), 900);
+  const hello = () => setTimeout(() => say(greeting(), { mood: 'happy', actions: [['看小提醒', tip], ['收起', quiet]], stay: 9000 }), 700);
+  if (window.__wosCover) window.addEventListener('wos', function once(e) { if (e.detail?.type === 'cover:closed') { window.removeEventListener('wos', once); hello(); } });
+  else hello();
 }
 function unmount() { root?.remove(); root = null; clearTimeout(blinkTimer); clearTimeout(hideTimer); }
 function turnOff() { setEnabled(false); unmount(); syncToggle(); }

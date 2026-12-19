@@ -1,6 +1,7 @@
 // Wardrobe OS v5 — 前端主程式
 import { loadImage, toCanvas, quickCutout, aiCutout, clothesCutout, dominantColor, toDataUrl, trim as trimCanvas } from './cutout.js';
 import * as Sync from './sync.js';
+import { shouldShowCover, showCover } from './cover.js';
 import { initMascot } from './mascot.js'; // 小助理「搭搭」；不要時刪掉這行即可
 import qrcode from '../vendor/qrcode.mjs';
 import { CATEGORIES, CAT_LABEL, buildContext, sanitizeItems, validateOutfit, repairOutfit } from '../../shared/outfit-rules.mjs';
@@ -741,6 +742,8 @@ function route() {
 }
 
 async function start() {
+  // 封面：每次開啟網站隨機挑一種風格，按按鈕後進入工作室
+  if (shouldShowCover()) { window.__wosCover = true; showCover({ onEnter: () => { window.__wosCover = false; emit('cover:closed'); } }); }
   load();
   try { DEMO = (await (await fetch('data/wardrobe.json')).json()).items; } catch { DEMO = []; toast('讀不到示範衣櫃資料'); }
   seedDemo();
