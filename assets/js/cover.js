@@ -75,6 +75,8 @@ function loadFonts(t) {
   loadedFonts.add(t.id);
   const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = FONT_BASE + t.fonts; document.head.append(l);
 }
+// CSS 變數裡的 url() 會相對於樣式表解析，所以先換成完整網址
+const abs = (p) => new URL(p, location.href).href;
 function preload(src) { const i = new Image(); i.src = src; }
 
 export function shouldShowCover() {
@@ -110,11 +112,11 @@ export function showCover({ onEnter, index = initialIndex() } = {}) {
     el.dataset.theme = t.id;
     el.style.backgroundColor = t.base;
     el.innerHTML = `
-      <div class="cv-bg tw-absolute tw-inset-0 tw-bg-cover tw-bg-center tw-bg-no-repeat" style="background-image:url('${t.image}')"></div>
+      <div class="cv-bg tw-absolute tw-inset-0 tw-bg-cover tw-bg-center tw-bg-no-repeat" style="--bg-m:url('${abs(`./assets/mobile-bg${cur + 1}.jpg`)}');--bg-d:url('${abs(`./assets/desktop-bg${cur + 1}.jpg`)}');--bg-f:url('${abs(t.image)}')"></div>
       ${t.pattern ? `<div class="tw-pointer-events-none tw-absolute tw-inset-0" style="${t.pattern}"></div>` : ''}
       <div class="tw-relative tw-z-10 tw-flex tw-min-h-[100dvh] tw-items-center tw-justify-center tw-px-5 tw-py-16">
         <div class="cv-safe tw-relative tw-flex tw-w-full tw-max-w-[34rem] tw-flex-col tw-items-center tw-gap-4 sm:tw-gap-6 tw-text-center" style="--protect:${t.protect}">
-          <img class="cv-in-1 tw-h-[72px] tw-w-auto sm:tw-h-24 tw-select-none" src="./assets/logo.png" alt="" draggable="false">
+          <img class="cv-in-1 cv-logo tw-h-[72px] tw-w-auto sm:tw-h-24 tw-select-none" src="./assets/logo.png" alt="" draggable="false">
           ${t.rule ? '<span class="cv-in-2 tw-block tw-h-px tw-w-24 tw-bg-[#3A2722]/40"></span>' : ''}
           <h1 class="cv-in-2 tw-m-0 tw-leading-none"><span class="${t.titleWrap || ''}"><span class="tw-block tw-whitespace-nowrap " style="font-size:${t.size};${t.title}">WARDROBE OS</span></span></h1>
           ${t.rule ? '<span class="cv-in-2 tw-block tw-h-px tw-w-24 tw-bg-[#3A2722]/40"></span>' : ''}
@@ -127,7 +129,7 @@ export function showCover({ onEnter, index = initialIndex() } = {}) {
     el.classList.remove('cv-shown'); void el.offsetWidth; el.classList.add('cv-shown');
     el.querySelector('.cv-enter').addEventListener('click', close);
     el.querySelector('.cv-dice')?.addEventListener('click', () => setTheme((cur + 1) % THEMES.length));
-    preload(THEMES[(cur + 1) % THEMES.length].image);
+    preload(matchMedia('(min-width: 768px)').matches ? `./assets/desktop-bg${(cur + 1) % THEMES.length + 1}.jpg` : `./assets/mobile-bg${(cur + 1) % THEMES.length + 1}.jpg`);
   }
   function setTheme(i) { cur = i; render(); }
   function close() {

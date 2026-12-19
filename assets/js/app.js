@@ -361,9 +361,22 @@ function renderCloset() {
         h('button', { type: 'button', role: 'tab', class: 'chip', 'aria-selected': closet.tab === 'owned', 'aria-pressed': closet.tab === 'owned', onclick: () => { closet.tab = 'owned'; renderCloset(); } }, `我的衣櫃 ${wardrobe().filter((i) => !i.wishlist).length}`),
         h('button', { type: 'button', role: 'tab', class: 'chip', 'aria-selected': closet.tab === 'wish', 'aria-pressed': closet.tab === 'wish', onclick: () => { closet.tab = 'wish'; renderCloset(); } }, `願望清單 ${wardrobe().filter((i) => i.wishlist).length}`))),
       closet.tab === 'wish' ? h('p', { class: 'note', style: { background: '#C9F2FF' } }, '兩種試穿方式：① 點一件，按「試穿看看」，讓它當主角；② 在工作室勾選「試穿願望清單」，AI 會在兩套裡都放進至少一件還沒買的單品，並給你購買建議。') : null,
-      h('div', { class: 'rack' }, ...list.map((it) => itemTile(it, { pressed: it.id === closet.picked, onClick: () => { closet.picked = it.id; renderCloset(); } })))),
-    sel ? detailPanel(sel) : h('p', { class: 'muted' }, '這裡還沒有單品。'));
+      list.length ? h('div', { class: 'rack' }, ...list.map((it) => itemTile(it, { pressed: it.id === closet.picked, onClick: () => { closet.picked = it.id; renderCloset(); } }))) : emptyState(closet.tab === 'wish')),
+    sel ? detailPanel(sel) : null);
   view.append(layout);
+}
+
+/** 衣櫃空的時候：插圖＋一句話＋新增按鈕（插圖檔 assets/empty-state.png，沒有就只顯示文字） */
+function emptyState(wish) {
+  const img = h('img', { class: 'empty-art', src: 'assets/empty-state.png', alt: '', width: 220, height: 220 });
+  img.addEventListener('error', () => img.remove());
+  return h('div', { class: 'empty-state' }, img,
+    h('p', { class: 'empty-title' }, wish ? '願望清單還是空的，有看中但還沒買的衣服嗎？' : '衣櫃空空如也，今天想先放進哪件衣服呢？'),
+    h('button', { type: 'button', class: 'btn btn-pop', onclick: () => {
+      const f = $('.add-form'); f?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+      if (wish && closet.draft) { closet.draft.wishlist = true; }
+      setTimeout(() => f?.querySelector('button')?.focus(), 400);
+    } }, wish ? '新增第一件願望清單' : '新增第一件衣服'));
 }
 
 function detailPanel(it) {

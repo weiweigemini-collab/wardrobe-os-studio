@@ -132,6 +132,17 @@ const svg = `
   </g>
 </svg>`;
 
+// Gemini 畫的表情圖（透明 PNG）；四張都載得到才換掉向量版
+const ART = { idle: 'assets/dada-normal.png', happy: 'assets/dada-happy.png', think: 'assets/dada-thinking.png', worry: 'assets/dada-worried.png' };
+function useArtwork(face) {
+  const imgs = Object.entries(ART).map(([mood, src]) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok([mood, i]); i.onerror = no; i.src = src; }));
+  Promise.all(imgs).then((list) => {
+    face.querySelector('svg')?.remove();
+    for (const [mood, i] of list) { i.className = `dd-art dd-art-${mood}`; i.alt = ''; i.draggable = false; face.prepend(i); }
+    face.classList.add('has-art');
+  }).catch(() => {});
+}
+
 const enabled = () => { try { return localStorage.getItem(KEY) !== 'off'; } catch { return true; } };
 const setEnabled = (on) => { try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch {} };
 
@@ -181,6 +192,7 @@ function mount() {
     <div class="dd-bubble" role="status" aria-live="polite" hidden><p class="dd-text"></p><div class="dd-actions"></div></div>
     <button type="button" class="dd-face" aria-label="小助理搭搭：點我看穿搭小提醒">${svg}<span class="dd-name">搭搭</span></button>`;
   document.body.append(root);
+  useArtwork(root.querySelector('.dd-face'));
   bubble = root.querySelector('.dd-bubble'); textEl = root.querySelector('.dd-text'); actionsEl = root.querySelector('.dd-actions');
   root.querySelector('.dd-face').addEventListener('click', () => (bubble.hidden ? tip() : quiet()));
   blink();

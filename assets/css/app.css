@@ -320,3 +320,16 @@ html,body{overflow-x:clip}
   .dd-name{font-size:11px;padding:0 8px}
   .dd-bubble{font-size:13.5px;max-width:min(260px,calc(100vw - 30px));padding:10px 12px}
 }
+
+/* Logo 圖檔 */
+.brand-logo{width:44px;height:44px;object-fit:contain;transition:transform .2s cubic-bezier(.2,1.4,.4,1)}
+.brand:hover .brand-logo{transform:scale(1.08) rotate(-4deg)}
+@media (max-width:640px){.brand-logo{width:36px;height:36px}}
+/* 空狀態 */
+.empty-state{display:flex;flex-direction:column;align-items:center;gap:14px;padding:28px 16px;text-align:center;border:3px dashed var(--ink);border-radius:var(--r-lg);background:var(--white)}
+.empty-art{width:min(220px,60vw);height:auto}
+.empty-title{margin:0;font-weight:900;font-size:17px;line-height:1.5}
+/* 搭搭的表情圖（有圖檔時取代向量版） */
+.dd-face.has-art{filter:drop-shadow(2px 3px 0 rgba(42,30,80,.5))}
+.dd-art{display:none;width:100%;height:100%;object-fit:contain}
+.mascot[data-mood="idle"] .dd-art-idle,.mascot[data-mood="happy"] .dd-art-happy,.mascot[data-mood="think"] .dd-art-think,.mascot[data-mood="worry"] .dd-art-worry{display:block}

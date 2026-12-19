@@ -31,3 +31,9 @@
   .cv.cv-leave{opacity:0;transform:translateY(-8%);transition:opacity .6s ease,transform .65s cubic-bezier(.6,0,.3,1)}
 }
 @media (prefers-reduced-motion:reduce){.cv.cv-leave{opacity:0}}
+
+/* 背景：手機用直式圖、桌機用橫式圖；圖檔不存在時退回 bg-N.jpg */
+.cv-bg{background-image:var(--bg-m),var(--bg-f)}
+@media (min-width:768px){.cv-bg{background-image:var(--bg-d),var(--bg-f)}}
+.cv-logo{transition:transform .25s cubic-bezier(.2,1.4,.4,1)}
+.cv-logo:hover{transform:scale(1.06) rotate(-2deg)}
