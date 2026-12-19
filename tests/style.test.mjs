@@ -1,0 +1,85 @@
+// 後端測試：用假的 Groq 回應測試流程與驗證規則（不會真的呼叫 Groq，也不碰 Netlify）
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import handler from '../netlify/functions/style.mjs';
+
+const wardrobe = JSON.parse(readFileSync(new URL('../data/wardrobe.json', import.meta.url))).items;
+process.env.GROQ_API_KEY = 'test-key';
+
+let queue = []; let calls = [];
+globalThis.fetch = async (url, init) => {
+  const body = JSON.parse(init.body); calls.push(body);
+  const next = queue.shift();
+  if (next.status && next.status !== 200) return new Response(next.text || 'err', { status: next.status });
+  return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(next) } }] }), { status: 200 });
+};
+const post = async (b) => { const r = await handler(new Request('http://x/api/style', { method: 'POST', body: JSON.stringify(b) })); return { status: r.status, data: await r.json() }; };
+const base = { mode: 'generate', items: wardrobe, heroId: 'o1', fill: ['top', 'bottoms', 'shoes'], occasion: '週末看展', conditions: ['走很久也舒服'] };
+const it = (c, id) => ({ category: c, id });
+const good = { outfits: [
+  { label: 'A', name: '俐落看展', mood: 'm', items: [it('outerwear','o1'), it('top','t1'), it('bottoms','b1'), it('shoes','s2')], reasons: ['a','b','c'] },
+  { label: 'B', name: '復古賽車', mood: 'm', items: [it('outerwear','o1'), it('top','t2'), it('bottoms','b2'), it('shoes','s2')], reasons: ['a','b','c'] } ],
+  difference: 'd', limitation: null };
+
+// 1. 正常
+queue = [good]; calls = [];
+let r = await post(base);
+assert.equal(r.status, 200); assert.equal(r.data.outfits.length, 2); assert.equal(r.data.meta.retried, false);
+assert.equal(calls[0].model, 'openai/gpt-oss-120b');
+assert.equal(calls[0].response_format.json_schema.strict, true);
+assert.ok(!calls[0].messages[1].content.includes('w1'), '願望清單預設不送');
+console.log('✓ 正常生成');
+
+// 2. 第一次虛構 ID → 重試成功
+const bad = structuredClone(good); bad.outfits[1].items[1] = it('top', 'fake-99');
+queue = [bad, good]; calls = [];
+r = await post(base);
+assert.equal(r.status, 200); assert.equal(r.data.meta.retried, true); assert.equal(r.data.meta.repaired, false); assert.equal(calls.length, 2);
+assert.match(calls[1].messages.at(-1).content, /fake-99/);
+console.log('✓ 虛構單品 → 回饋錯誤重試');
+
+// 3. 兩次都錯（丟掉主角、A=B）→ 規則修補
+const bad2 = structuredClone(good); bad2.outfits[0].items[0] = it('outerwear', 'o2'); bad2.outfits[1] = { ...structuredClone(bad2.outfits[0]), label: 'B' };
+queue = [bad2, bad2];
+r = await post(base);
+assert.equal(r.data.meta.repaired, true);
+for (const o of r.data.outfits) assert.equal(o.items.outerwear, 'o1');
+assert.notDeepEqual(r.data.outfits[0].items, r.data.outfits[1].items);
+console.log('✓ 兩次都錯 → 規則修補（保住主角、A≠B）');
+
+// 4. 只能組一套
+const tiny = wardrobe.filter((x) => ['o1','t1','b1','s2'].includes(x.id));
+queue = [{ outfits: [good.outfits[0]], difference: '', limitation: '只有一套' }];
+r = await post({ ...base, items: tiny });
+assert.equal(r.data.outfits.length, 1); assert.ok(r.data.limitation);
+console.log('✓ 只能組一套 → 顯示一套並說明限制');
+
+// 5. 缺類別
+r = await post({ ...base, items: tiny.filter((x) => x.category !== 'shoes') });
+assert.equal(r.status, 422); console.log('✓ 缺少鞋子 → 422', r.data.error);
+
+// 6. 429 → 換備援模型
+queue = [{ status: 429, text: 'rate' }, good]; calls = [];
+r = await post(base);
+assert.equal(r.status, 200); assert.equal(calls[1].model, 'openai/gpt-oss-20b');
+console.log('✓ 主模型額度用完 → 備援模型');
+
+// 7. reasoning_effort 不支援 → 去掉參數重試
+queue = [{ status: 400, text: 'reasoning_effort not supported' }, good]; calls = [];
+r = await post(base);
+assert.equal(r.status, 200); assert.ok(!('reasoning_effort' in calls[1]));
+console.log('✓ 參數不支援 → 自動移除');
+
+// 8. 局部修改：選 B 只換上衣；也試著偷換主角與鎖定的褲子
+const current = r.data.outfits;
+queue = [{ target: 'B', selected: 'B', changes: [it('top','t3'), it('outerwear','o2'), it('bottoms','b3')], name: '暖色看展', reasons: ['x','y','z'], reply: '換成米色針織' }];
+r = await post({ mode: 'revise', items: wardrobe, heroId: 'o1', current, command: '選 B，只換上衣', locks: { B: ['bottoms'] }, occasion: '週末看展', conditions: [] });
+assert.equal(r.status, 200); assert.equal(r.data.target, 'B'); assert.equal(r.data.selected, 'B');
+assert.equal(r.data.outfit.items.top, 't3'); assert.equal(r.data.outfit.items.outerwear, 'o1'); assert.equal(r.data.outfit.items.bottoms, current[1].items.bottoms);
+assert.deepEqual(r.data.applied, ['top']); assert.equal(r.data.rejected.length, 2);
+console.log('✓ 局部修改：只換上衣，主角與鎖定的下身不動', r.data.rejected);
+
+// 9. 沒有金鑰
+delete process.env.GROQ_API_KEY;
+r = await post(base); assert.equal(r.status, 503); console.log('✓ 沒設定金鑰 → 清楚的錯誤訊息');
+console.log('\n全部通過');
