@@ -743,6 +743,7 @@ function route() {
 
 async function start() {
   // 封面：每次開啟網站隨機挑一種風格，按按鈕後進入工作室
+  $('#cover-again')?.addEventListener('click', () => { window.scrollTo(0, 0); showCover(); });
   if (shouldShowCover()) { window.__wosCover = true; showCover({ onEnter: () => { window.__wosCover = false; emit('cover:closed'); } }); }
   load();
   try { DEMO = (await (await fetch('data/wardrobe.json')).json()).items; } catch { DEMO = []; toast('讀不到示範衣櫃資料'); }

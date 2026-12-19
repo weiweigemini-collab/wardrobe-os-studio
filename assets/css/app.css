@@ -283,7 +283,7 @@ html,body{overflow-x:clip}
 }
 
 /* 小助理「搭搭」（不要時刪掉這段和 mascot.js） */
-.site-foot{display:flex;justify-content:center;padding:0 16px 120px}
+.site-foot{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;padding:0 16px 120px}
 .mascot{position:fixed;right:18px;bottom:18px;z-index:40;display:flex;flex-direction:column;align-items:flex-end;gap:10px;pointer-events:none}
 .mascot>*{pointer-events:auto}
 .dd-face{position:relative;width:104px;height:104px;padding:0;border:0;background:none;cursor:pointer;filter:drop-shadow(3px 4px 0 rgba(42,30,80,.85))}

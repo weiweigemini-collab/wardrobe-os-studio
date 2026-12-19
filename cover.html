@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>WARDROBE OS — 封面預覽</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/cover.css">
+<style>
+  body{margin:0;font-family:'Noto Sans TC',system-ui,sans-serif;background:#FFF6EC;color:#1D1A26}
+  .studio{opacity:0;translate:0 24px;transition:opacity .6s ease .1s,translate .7s cubic-bezier(.2,1,.3,1) .1s}
+  .studio.on{opacity:1;translate:0 0}
+  @media (prefers-reduced-motion:reduce){.studio{transition:none}}
+</style>
+</head>
+<body>
+<!-- 封面關掉後顯示的「工作室主頁面」佔位區塊（只用來測試轉場） -->
+<main class="studio tw-mx-auto tw-flex tw-min-h-[100dvh] tw-max-w-3xl tw-flex-col tw-gap-5 tw-px-5 tw-py-8" id="studio" aria-hidden="true">
+  <header class="tw-flex tw-items-center tw-gap-3">
+    <img src="./assets/logo.png" alt="" class="tw-h-10 tw-w-auto">
+    <strong class="tw-text-lg tw-tracking-wide">WARDROBE OS · 工作室</strong>
+  </header>
+  <section class="tw-rounded-3xl tw-border-[3px] tw-border-solid tw-border-[#1D1A26] tw-bg-white tw-p-6 tw-shadow-[6px_6px_0_#1D1A26]">
+    <p class="tw-m-0 tw-text-sm tw-text-[#6B5E7A]">工作室主頁面（佔位）</p>
+    <h2 class="tw-mb-2 tw-mt-1 tw-text-2xl tw-font-black">今天我要穿……</h2>
+    <p class="tw-m-0 tw-leading-relaxed tw-text-[#4A3F5C]">這裡之後放真正的工作室。剛剛看到的封面風格是：<b id="picked">—</b></p>
+  </section>
+  <div class="tw-grid tw-grid-cols-2 tw-gap-3 sm:tw-grid-cols-4">
+    <div class="tw-h-28 tw-rounded-2xl tw-bg-[#FFD6E4]"></div><div class="tw-h-28 tw-rounded-2xl tw-bg-[#D6E4FF]"></div>
+    <div class="tw-h-28 tw-rounded-2xl tw-bg-[#FFF0B8]"></div><div class="tw-h-28 tw-rounded-2xl tw-bg-[#D3F2E4]"></div>
+  </div>
+  <button type="button" id="back" class="tw-self-start tw-cursor-pointer tw-rounded-full tw-border-2 tw-border-solid tw-border-[#1D1A26] tw-bg-white tw-px-5 tw-py-2.5 tw-text-sm tw-font-bold hover:tw-bg-[#1D1A26] hover:tw-text-white">← 返回封面</button>
+</main>
+
+<script type="module">
+  import { showCover } from './assets/js/cover.js';
+  const studio = document.getElementById('studio');
+  function open(index) {
+    studio.classList.remove('on'); studio.setAttribute('aria-hidden', 'true');
+    showCover({ index, onEnter: (t) => {
+      document.getElementById('picked').textContent = t.name;
+      studio.removeAttribute('aria-hidden'); requestAnimationFrame(() => studio.classList.add('on'));
+    } });
+  }
+  document.getElementById('back').addEventListener('click', () => open());
+  const q = new URLSearchParams(location.search).get('cover');
+  open(q && /^[1-4]$/.test(q) ? +q - 1 : undefined);
+</script>
+</body>
+</html>
