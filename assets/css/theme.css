@@ -13,40 +13,41 @@
    5. 中文字體請保留 'Noto Sans TC' 或其他支援繁體中文的字體當備援。
    ===================================================================== */
 :root{
+  /* 12/20 依 Gemini 建議改版：冷調淺灰底、收斂強調色、Space Grotesk、細框線與小陰影 */
   /* ---------- 基本色 ---------- */
-  --ink:#15111F;        /* 主要文字、粗框線、硬陰影（幾乎所有輪廓都用它） */
-  --paper:#FFF4DF;      /* 整個網頁的底色 */
+  --ink:#12131A;        /* 主要文字、粗框線、硬陰影（幾乎所有輪廓都用它） */
+  --paper:#F4F5F9;      /* 整個網頁的底色 */
   --white:#FFFFFF;      /* 卡片、輸入框的底色 */
-  --muted:#4A4458;      /* 次要文字（說明、提示） */
+  --muted:#52556A;      /* 次要文字（說明、提示） */
 
   /* ---------- 強調色（按鈕、標籤、貼紙） ---------- */
-  --pink:#FF3D7F;       /* 主要按鈕（生成兩套、送出）、重點強調 */
-  --cyan:#00C2FF;       /* 鍵盤操作時的焦點外框、資訊色 */
-  --yellow:#FFE14D;     /* 場合選單、提示貼紙、亮點 */
-  --lime:#B6F542;       /* 成功、已選擇 */
-  --orange:#FF8A3D;     /* 次要強調 */
-  --sky:#C9F2FF;        /* 淺藍提示框、選中的條件標籤底色 */
-  --cream:#FFF1B8;      /* 淺黃提示框 */
+  --pink:#FF477E;       /* 主要按鈕（生成兩套、送出）、重點強調 */
+  --cyan:#06B6D4;       /* 鍵盤操作時的焦點外框、資訊色 */
+  --yellow:#FCD34D;     /* 場合選單、提示貼紙、亮點 */
+  --lime:#A3E635;       /* 成功、已選擇 */
+  --orange:#FB923C;     /* 次要強調 */
+  --sky:#DFF4FF;        /* 淺藍提示框、選中的條件標籤底色 */
+  --cream:#FEF3C7;      /* 淺黃提示框 */
 
   /* ---------- 字體 ---------- */
-  --font-display:'Bungee','Noto Sans TC',sans-serif;   /* 英文標題、Logo 字、A/B 標籤、數字 */
+  --font-display:'Space Grotesk','Noto Sans TC',sans-serif;   /* 英文標題、Logo 字、A/B 標籤、數字 */
   --font-body:'Noto Sans TC',system-ui,-apple-system,'PingFang TC','Microsoft JhengHei',sans-serif; /* 內文與所有中文 */
 
   /* ---------- 圓角 ---------- */
-  --r-lg:24px;          /* 大卡片 */
-  --r-md:14px;          /* 一般卡片、圖片框 */
-  --r-sm:12px;          /* 輸入框、小元件 */
+  --r-lg:18px;          /* 大卡片 */
+  --r-md:12px;          /* 一般卡片、圖片框 */
+  --r-sm:8px;          /* 輸入框、小元件 */
 
   /* ---------- 框線 ---------- */
-  --border-w:3px;       /* 主要粗框線（卡片、按鈕、輸入框）；想要更細緻可改 2px，想要更漫畫感可改 4px */
-  --border-w-thin:2px;  /* 次要細框線（小標籤、晶片按鈕） */
+  --border-w:2px;       /* 主要粗框線（卡片、按鈕、輸入框）；想要更細緻可改 2px，想要更漫畫感可改 4px */
+  --border-w-thin:1.5px;  /* 次要細框線（小標籤、晶片按鈕） */
 
   /* ---------- 硬陰影（漫畫風的偏移陰影；想要柔和可改成 0 8px 24px rgba(0,0,0,.12)） ---------- */
-  --shadow:8px 8px 0 var(--ink);      /* 大卡片 */
-  --shadow-md:5px 5px 0 var(--ink);   /* 主要按鈕 */
-  --shadow-sm:4px 4px 0 var(--ink);   /* 小卡片、貼紙 */
-  --shadow-xs:3px 3px 0 var(--ink);   /* Logo、小元件 */
+  --shadow:5px 5px 0 var(--ink);      /* 大卡片 */
+  --shadow-md:3px 3px 0 var(--ink);   /* 主要按鈕 */
+  --shadow-sm:2px 2px 0 var(--ink);   /* 小卡片、貼紙 */
+  --shadow-xs:2px 2px 0 var(--ink);   /* Logo、小元件 */
 }
 
 /* 需要載入的 Google Fonts（換字體時改這行，Claude 會同步更新網頁）：
-   Bungee；Noto Sans TC 400/500/700/900 */
+   Space Grotesk 500/700；Noto Sans TC 400/500/700/900 */

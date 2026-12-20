@@ -177,7 +177,7 @@ function renderSentence() {
     ...CATEGORIES.map((c) => h('optgroup', { label: CAT_LABEL[c] }, ...wardrobe().filter((it) => it.category === c && !it.wishlist).map((it) => h('option', { value: it.id, selected: it.id === studio.heroId }, it.name)))),
     wardrobe().some((it) => it.wishlist) ? h('optgroup', { label: '願望清單（還沒買）' }, ...wardrobe().filter((it) => it.wishlist).map((it) => h('option', { value: it.id, selected: it.id === studio.heroId }, `${it.name}（還沒買）`))) : null);
   heroSel.style.color = 'inherit';
-  const heroSlot = h('span', { class: 'slot slot-hero', '--hero-bg': hero?.colorHex || '#FFFFFF', '--hero-fg': hero ? fgOn(hero.colorHex) : '#15111F' }, hero ? h('img', { src: hero.image, alt: '' }) : null, heroSel, hero ? h('span', { role: 'img', 'aria-label': '主角已鎖定', style: { display: 'inline-flex', background: '#FFE14D', borderRadius: '50%', padding: '3px' } }, lockIcon(true)) : null);
+  const heroSlot = h('span', { class: 'slot slot-hero', '--hero-bg': hero?.colorHex || '#FFFFFF', '--hero-fg': hero ? fgOn(hero.colorHex) : 'var(--ink)' }, hero ? h('img', { src: hero.image, alt: '' }) : null, heroSel, hero ? h('span', { role: 'img', 'aria-label': '主角已鎖定', style: { display: 'inline-flex', background: 'var(--yellow)', borderRadius: '50%', padding: '3px' } }, lockIcon(true)) : null);
 
   const occSel = h('select', { 'aria-label': '場合', onchange: (e) => { if (e.target.value === '__custom') { const v = prompt('輸入場合，例如：社團成發、家族聚餐'); if (v && v.trim()) { studio.occasion = v.trim().slice(0, 30); } } else studio.occasion = e.target.value; renderSentence(); } },
     ...[...new Set([studio.occasion, ...OCCASIONS])].map((o) => h('option', { value: o, selected: o === studio.occasion }, o)), h('option', { value: '__custom' }, '自己輸入…'));
@@ -278,7 +278,7 @@ function artNode(outfit, variant, { stickers = true, interactive = true } = {}) 
       st.append(h('button', { type: 'button', class: 'lock', 'aria-pressed': locked, 'aria-label': isHero ? `${it.name} 是主角，固定不換` : `${locked ? '解除鎖定' : '鎖定'} ${it.name}`, disabled: isHero,
         onclick: () => { const s = studio.locks[outfit.label]; s.has(c) ? s.delete(c) : s.add(c); renderStage(); } }, lockIcon(locked)));
     }
-    if (studio.flash && studio.flash.label === outfit.label && studio.flash.cats.includes(c)) st.style.boxShadow = '0 0 0 6px #FFE14D, 4px 4px 0 #15111F';
+    if (studio.flash && studio.flash.label === outfit.label && studio.flash.cats.includes(c)) st.style.boxShadow = '0 0 0 6px var(--yellow), var(--shadow-sm)';
     art.append(st);
   }
   return art;
@@ -293,7 +293,7 @@ function poster(outfit, variant) {
       h('div', { class: 'palette', role: 'img', 'aria-label': '配色：' + pal.map((p) => p.name).join('、') }, ...pal.map((p) => h('span', { style: { flex: p.w, background: p.hex, color: fgOn(p.hex) } }, p.name)))),
     h('ul', { class: 'reasons' }, ...(outfit.reasons || []).map((r) => h('li', {}, r))),
     studio.limitation && variant === 0 ? h('p', { class: 'note' }, h('b', {}, '限制：'), studio.limitation) : null,
-    studio.demo ? h('p', { class: 'note', style: { background: '#C9F2FF' } }, '模擬模式：這是測試用的假資料，不是 AI 即時生成。') : null,
+    studio.demo ? h('p', { class: 'note', style: { background: 'var(--sky)' } }, '模擬模式：這是測試用的假資料，不是 AI 即時生成。') : null,
     h('div', { class: 'poster-actions' },
       h('button', { type: 'button', class: 'btn btn-ink', 'aria-pressed': studio.selected === outfit.label, onclick: () => { studio.selected = studio.selected === outfit.label ? null : outfit.label; renderStage(); } }, studio.selected === outfit.label ? '✓ 已選這套' : '選這套'),
       h('button', { type: 'button', class: 'btn', onclick: () => saveLook(outfit) }, '存成造型卡')));
@@ -349,7 +349,7 @@ function renderCloset() {
   view.append(h('section', { class: 'overview', 'aria-label': '衣櫃概況' },
     h('div', {}, h('b', {}, '衣櫃的顏色組成'), h('div', { class: 'colorbar', role: 'img', 'aria-label': '衣櫃顏色比例' }, ...[...colorW].sort((a, b) => b[1] - a[1]).map(([hex, n]) => h('span', { style: { flex: n, background: hex } })))),
     h('div', {}, h('b', {}, '最常穿'), h('ol', { style: { margin: 0, paddingLeft: '20px', lineHeight: 1.8 } }, ...top3.map((it) => h('li', {}, `${it.name} · ${wearCount(it.id)} 次`)))),
-    h('div', { style: { background: '#FFE14D' } }, h('b', {}, `冷宮單品 · ${cold.length} 件`), h('p', { style: { margin: 0, fontSize: '14px' } }, cold.length ? cold.map((it) => it.name).join('、') + ' 超過 30 天沒穿了。' : '每件衣服最近都有穿到，很棒！'),
+    h('div', { style: { background: 'var(--yellow)' } }, h('b', {}, `冷宮單品 · ${cold.length} 件`), h('p', { style: { margin: 0, fontSize: '14px' } }, cold.length ? cold.map((it) => it.name).join('、') + ' 超過 30 天沒穿了。' : '每件衣服最近都有穿到，很棒！'),
       cold.length ? h('button', { type: 'button', class: 'btn btn-ink', style: { alignSelf: 'flex-start' }, onclick: () => { location.hash = '#studio'; setHero(cold[0].id, { scroll: true }); } }, '幫它找搭配 →') : null)));
 
   const list = wardrobe().filter((it) => (closet.tab === 'wish') === !!it.wishlist);
@@ -360,7 +360,7 @@ function renderCloset() {
       h('div', { class: 'section-head' }, h('div', { role: 'tablist', style: { display: 'flex', gap: '6px' } },
         h('button', { type: 'button', role: 'tab', class: 'chip', 'aria-selected': closet.tab === 'owned', 'aria-pressed': closet.tab === 'owned', onclick: () => { closet.tab = 'owned'; renderCloset(); } }, `我的衣櫃 ${wardrobe().filter((i) => !i.wishlist).length}`),
         h('button', { type: 'button', role: 'tab', class: 'chip', 'aria-selected': closet.tab === 'wish', 'aria-pressed': closet.tab === 'wish', onclick: () => { closet.tab = 'wish'; renderCloset(); } }, `願望清單 ${wardrobe().filter((i) => i.wishlist).length}`))),
-      closet.tab === 'wish' ? h('p', { class: 'note', style: { background: '#C9F2FF' } }, '兩種試穿方式：① 點一件，按「試穿看看」，讓它當主角；② 在工作室勾選「試穿願望清單」，AI 會在兩套裡都放進至少一件還沒買的單品，並給你購買建議。') : null,
+      closet.tab === 'wish' ? h('p', { class: 'note', style: { background: 'var(--sky)' } }, '兩種試穿方式：① 點一件，按「試穿看看」，讓它當主角；② 在工作室勾選「試穿願望清單」，AI 會在兩套裡都放進至少一件還沒買的單品，並給你購買建議。') : null,
       list.length ? h('div', { class: 'rack' }, ...list.map((it) => itemTile(it, { pressed: it.id === closet.picked, onClick: () => { closet.picked = it.id; renderCloset(); } }))) : emptyState(closet.tab === 'wish')),
     sel ? detailPanel(sel) : null);
   view.append(layout);
@@ -434,9 +434,9 @@ function addForm() {
   return h('section', { class: 'card add-form', 'aria-label': '新增衣物' },
     h('div', { style: { flex: '0 1 220px', display: 'flex', flexDirection: 'column', gap: '10px' } },
       h('h2', { style: { margin: 0, fontSize: '22px', fontWeight: 900 } }, d.editingId ? '編輯這件衣服' : '新增一件衣服'),
-      d.editingId ? h('p', { class: 'note', style: { background: '#C9F2FF' } }, '正在編輯，改完按「儲存變更」。穿著次數和造型卡會保留。') : null,
+      d.editingId ? h('p', { class: 'note', style: { background: 'var(--sky)' } }, '正在編輯，改完按「儲存變更」。穿著次數和造型卡會保留。') : null,
       h('ol', { style: { margin: 0, paddingLeft: '20px', fontSize: '14px', lineHeight: 1.9, color: '#4A4458' } }, h('li', {}, '上傳照片（去背過的效果最好）'), h('li', {}, '自動從照片取主色'), h('li', {}, '確認或修改標籤'), h('li', {}, '存入衣櫃')),
-      file, h('label', { for: 'photo', class: 'btn', style: { display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#FFE14D', boxShadow: '4px 4px 0 #15111F', fontWeight: 900 } }, d.image ? '換一張照片' : '上傳照片')),
+      file, h('label', { for: 'photo', class: 'btn', style: { display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--yellow)', boxShadow: 'var(--shadow-sm)', fontWeight: 900 } }, d.image ? '換一張照片' : '上傳照片')),
     h('div', { class: 'preview-col' },
       h('div', { class: 'preview' + (d.image ? ' checker' : '') }, d.erasing ? eraserCanvas(d) : d.image ? h('img', { src: d.image, alt: d.cut && d.cut !== 'none' ? '去背後的照片預覽' : '上傳的照片預覽' }) : h('span', { class: 'muted' }, '照片預覽')),
       d.original ? h('p', { class: 'cut-status', id: 'cut-status', role: 'status' }, d.cutMsg || '') : h('button', { type: 'button', class: 'btn', onclick: () => processPhoto(d, 'assets/samples/sample-shirt.jpg') }, '沒有照片？用範例試試'),
@@ -454,7 +454,7 @@ function addForm() {
         h('button', { type: 'button', class: 'btn', disabled: d.busy, onclick: () => { if (d.cut && d.cut !== 'none' && !confirm('還原原圖後，去背和修整的結果都會不見。確定要還原嗎？')) return; d.edit = null; d.erasing = false; d.image = d.original; d.workSrc = d.original; d.workFull = d.original; d.cut = 'none'; d.cutMsg = '目前使用原圖（沒有去背）。'; renderCloset(); } }, '還原原圖')) : null,
       h('form', { class: 'url-import', onsubmit: async (e) => { e.preventDefault(); const v = e.target.elements.url.value.trim(); if (!v) return; try { const res = await fetch(v); if (!res.ok) throw new Error(); const blob = await res.blob(); if (!blob.type.startsWith('image/')) throw new Error(); await processPhoto(d, URL.createObjectURL(blob)); } catch { toast('這個網址讀不到圖片（有些網站不允許直接讀取）。請先下載圖片再上傳。'); } } },
         h('label', { for: 'url-input', class: 'muted', style: { fontSize: '13px' } }, '或貼上商品圖片網址'),
-        h('div', { style: { display: 'flex', gap: '6px' } }, h('input', { id: 'url-input', name: 'url', type: 'url', placeholder: 'https://…/jacket.jpg', style: { flex: 1, minWidth: 0, height: '40px', padding: '0 10px', border: '2px solid #15111F', borderRadius: '10px' } }), h('button', { type: 'submit', class: 'btn', style: { minHeight: '40px', padding: '0 12px' } }, '匯入')))),
+        h('div', { style: { display: 'flex', gap: '6px' } }, h('input', { id: 'url-input', name: 'url', type: 'url', placeholder: 'https://…/jacket.jpg', style: { flex: 1, minWidth: 0, height: '40px', padding: '0 10px', border: 'var(--border-w-thin) solid var(--ink)', borderRadius: 'var(--r-sm)' } }), h('button', { type: 'submit', class: 'btn', style: { minHeight: '40px', padding: '0 12px' } }, '匯入')))),
     h('div', { style: { flex: '999 1 420px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '12px' } },
       h('p', { class: 'kicker' }, '標籤會影響 AI 推薦與色卡'),
       h('div', { class: 'fields' },
@@ -468,7 +468,7 @@ function addForm() {
         field('季節', select('season', ['四季', '春夏', '秋冬', '春秋'].map((v) => [v, v]))),
         d.category === 'shoes' ? field('好走程度', score('walk')) : null, field('保暖程度', score('warmth')), field('正式程度', score('formality')),  // 好走程度只對鞋子有意義
         h('label', { class: 'wide' }, '描述／備註（選填，AI 搭配時會參考）', h('textarea', { maxlength: 200, rows: 3, placeholder: '例如：布料偏薄、袖口有反摺、想搭白鞋、在網路上看到價格約 NT$1,200', oninput: (e) => { d.note = e.target.value; counter.textContent = `${e.target.value.length} / 200`; } }, d.note || ''), counter),
-        h('label', { style: { flexDirection: 'row', alignItems: 'center', gap: '8px', fontWeight: 700, color: '#15111F' } }, h('input', { type: 'checkbox', checked: d.wishlist, style: { width: '20px', height: '20px' }, onchange: (e) => { d.wishlist = e.target.checked; renderCloset(); } }), '這件還沒買（放進願望清單）')),
+        h('label', { style: { flexDirection: 'row', alignItems: 'center', gap: '8px', fontWeight: 700, color: 'var(--ink)' } }, h('input', { type: 'checkbox', checked: d.wishlist, style: { width: '20px', height: '20px' }, onchange: (e) => { d.wishlist = e.target.checked; renderCloset(); } }), '這件還沒買（放進願望清單）')),
       h('div', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap' } },
         h('button', { type: 'button', class: 'btn btn-ink', style: { flex: '1 1 180px' }, onclick: () => commit(false) }, d.editingId ? '儲存變更' : '確認，加入衣櫃'),
         d.editingId ? h('button', { type: 'button', class: 'btn', style: { flex: '1 1 140px' }, onclick: () => { if (d.edit) cancelEdit(d); closet.draft = null; renderCloset(); } }, '取消編輯') : null,
@@ -641,7 +641,7 @@ function dayPanel() {
     body.append(h('button', { type: 'button', class: 'btn', onclick: () => { if (e.worn) for (const id of Object.values(look.items)) db.wear[id] = (db.wear[id] || []).filter((d) => d !== iso); delete db.calendar[iso]; save(); renderLooks(); renderRack(); } }, '移除這天的安排'));
   } else body.append(h('p', { class: 'muted', style: { margin: 0 } }, '這天還沒安排。從下方點一張造型卡，再按下面的按鈕。'));
   if (picked && (!look || picked.id !== look.id)) body.append(h('button', { type: 'button', class: 'btn btn-pop', onclick: () => { db.calendar[iso] = { lookId: picked.id, worn: false }; looksUI.lookId = null; save(); toast(`「${picked.name}」排進 ${label}`); renderLooks(); } }, `把「${picked.name}」排進這天`));
-  const art = look ? artNode({ ...look, label: '' }, 0, { stickers: false }) : h('div', { class: 'art', '--base': '#FFF4DF', style: { height: '160px' } });
+  const art = look ? artNode({ ...look, label: '' }, 0, { stickers: false }) : h('div', { class: 'art', '--base': 'var(--paper)', style: { height: '160px' } });
   art.style.height = '200px';
   art.append(h('div', { class: 'poster-title' }, h('div', { class: 'poster-name' }, h('p', {}, `${label} · ${look ? (e.worn ? '已穿' : '計畫中') : '還沒安排'}`), h('h2', {}, look ? look.name : '空白的一天'))));
   return h('aside', { class: 'card detail', 'aria-label': '當天造型' }, art, body);
