@@ -64,6 +64,24 @@ r = await post(base);
 assert.equal(r.status, 200); assert.equal(calls[1].model, 'openai/gpt-oss-20b');
 console.log('✓ 主模型額度用完 → 備援模型');
 
+// 6b. 模型把整包回成陣列（json_validate_failed）→ 撈回內容，不換模型也不報錯
+{
+  const fail = (gen) => ({ status: 400, text: JSON.stringify({ error: { code: 'json_validate_failed', message: 'Generated JSON does not match', failed_generation: JSON.stringify(gen) } }) });
+  queue = [fail(good.outfits)]; calls = [];
+  r = await post(base);
+  assert.equal(r.status, 200); assert.equal(r.data.outfits.length, 2); assert.equal(calls.length, 1);
+  assert.equal(r.data.meta.model, 'openai/gpt-oss-120b');
+  // 撈回來的內容殘缺 → 走原本的錯誤回饋重試
+  queue = [fail([{ label: 'A' }, 1]), good]; calls = [];
+  r = await post(base);
+  assert.equal(r.status, 200); assert.equal(r.data.outfits.length, 2); assert.equal(r.data.meta.retried, true);
+  // 完全撈不回來 → 同模型再試一次
+  queue = [{ status: 400, text: '{"error":{"code":"json_validate_failed"}}' }, good]; calls = [];
+  r = await post(base);
+  assert.equal(r.status, 200); assert.equal(calls.length, 2); assert.equal(calls[1].model, 'openai/gpt-oss-120b');
+  console.log('✓ 格式錯（陣列）→ 撈回內容／同模型重試，不再掉到備援');
+}
+
 // 7. reasoning_effort 不支援 → 去掉參數重試
 queue = [{ status: 400, text: 'reasoning_effort not supported' }, good]; calls = [];
 r = await post(base);

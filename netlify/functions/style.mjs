@@ -82,7 +82,7 @@ const REVISE_SCHEMA = {
 };
 
 // ---------- prompt ----------
-const SYSTEM = `你是 Wardrobe OS 的穿搭造型師，只能使用使用者衣櫃裡「候選清單」的單品，絕對不可以虛構衣物或 ID。
+const SYSTEM = `你是 Wardrobe OS 的穿搭造型師，只能使用使用者衣櫃裡「候選清單」的單品，絕對不可以虛構衣物或 ID。回覆必須是單一個 JSON 物件（最外層是 { }，不是陣列）。
 所有文字一律使用「繁體中文（台灣）」與台灣慣用語，絕對不可以出現簡體字或中國用語（例如：質量→品質、面料→布料、信息→資訊）。語氣親切、具體。
 搭配理由要引用單品的顏色、圖案、版型、材質標籤，說明它如何回應場合與穿著條件。
 每點理由 40 字以內，每套給 3 點。只輸出符合 JSON schema 的內容。
@@ -151,6 +151,28 @@ function revisePrompt(req, ctx) {
   ].filter((s) => s !== '').join('\n');
 }
 
+// 從 Groq 的 json_validate_failed 錯誤裡撈出模型實際產生的內容，盡量補成符合格式的物件
+export function salvageJson(rawErr, schema) {
+  try {
+    let gen = JSON.parse(rawErr)?.error?.failed_generation;
+    if (typeof gen === 'string') gen = JSON.parse(gen);
+    const props = schema.properties || {};
+    if (Array.isArray(gen)) {
+      const arrKey = (schema.required || []).find((k) => props[k]?.type === 'array');
+      if (!arrKey) return null;
+      // 有時是 [ {outfits:…} ]，有時是直接的 outfits 陣列
+      gen = gen.length === 1 && gen[0] && typeof gen[0] === 'object' && arrKey in gen[0] ? gen[0] : { [arrKey]: gen };
+    }
+    if (!gen || typeof gen !== 'object') return null;
+    for (const k of schema.required || []) {
+      if (gen[k] !== undefined) continue;
+      const t = props[k]?.type;
+      gen[k] = t === 'array' ? [] : t === 'boolean' ? false : t === 'object' ? {} : '';
+    }
+    return gen;
+  } catch { return null; }
+}
+
 // ---------- Groq 呼叫 ----------
 let lastFallback = null; // 主模型失敗、改用備援模型的原因（除錯用，會放進 meta）
 async function callGroq(messages, schemaName, schema) {
@@ -182,7 +204,19 @@ async function callGroq(messages, schemaName, schema) {
           if (model !== MODELS[0]) lastFallback = String(lastErr?.message || '').slice(0, 160);
           return { json: JSON.parse(text), model };
         }
-        const errText = (await res.text()).slice(0, 300);
+        const rawErr = await res.text();
+        const errText = rawErr.slice(0, 300);
+        if (res.status === 400 && /json_validate_failed/.test(rawErr)) {
+          // 模型偶爾把整包包成陣列、或少一個欄位 → 先救回來，交給後面的檢查／修正流程
+          const salvaged = salvageJson(rawErr, schema);
+          if (salvaged) {
+            if (model !== MODELS[0]) lastFallback = String(lastErr?.message || '').slice(0, 160);
+            return { json: salvaged, model };
+          }
+          lastErr = httpError(502, 'AI 這次回傳的格式不對，請再按一次。');
+          if (withEffort) continue; // 同一個模型再試一次
+          break;
+        }
         lastErr = httpError(res.status, `Groq 回應 ${res.status}：${errText}`);
         if (res.status === 401) throw httpError(502, 'GROQ_API_KEY 無效或已被停用，請重新建立金鑰。');
         if (res.status === 400 && withEffort && /reasoning/i.test(errText)) continue; // 這個模型不吃 reasoning_effort
