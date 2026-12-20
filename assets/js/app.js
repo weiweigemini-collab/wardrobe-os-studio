@@ -324,10 +324,26 @@ async function revise(command) {
 }
 
 /* ---------------- 衣櫃貨架（工作室下方） ---------------- */
+/* 單品縮圖背景：依衣服本身的顏色自動挑一個「看得清楚」的底色
+   - 有彩度的衣服 → 用互補色相（淺藍上衣 → 暖杏色底）
+   - 黑白灰等中性色 → 用冷調灰藍
+   - 淺色衣服配中等深度的底、深色衣服配很淺的底，並確保明暗對比至少 1.8 倍 */
+const contrastRatio = (a, b) => { const x = lum(a) + 0.05, y = lum(b) + 0.05; return Math.max(x, y) / Math.min(x, y); };
+const thumbBgCache = new Map();
+function thumbBg(hex, fallback) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return fallback;
+  if (thumbBgCache.has(hex)) return thumbBgCache.get(hex);
+  const [h, s] = hexToHsl(hex), L = lum(hex), light = L > 0.42;
+  const neutral = s < 0.18;
+  const bh = neutral ? 225 : (h + 180) % 360, bs = neutral ? 0.22 : 0.42;
+  let bl = light ? 0.66 : 0.91, bg = hslToHex(bh, bs, bl);
+  for (let i = 0; i < 8 && contrastRatio(hex, bg) < 1.8; i++) { bl = Math.min(0.97, Math.max(0.3, bl + (light ? -0.05 : 0.02))); bg = hslToHex(bh, bs, bl); }
+  thumbBgCache.set(hex, bg); return bg;
+}
 function itemTile(it, { onClick, pressed }) {
   const badge = it.wishlist ? h('span', { class: 'badge wish' }, '願望') : isCold(it) ? h('span', { class: 'badge warn' }, wearCount(it.id) ? `冷宮 ${coldDays(it.id)} 天` : '還沒穿過') : h('span', { class: 'badge' }, `${wearCount(it.id)} 次`);
   return h('button', { type: 'button', class: 'item' + (it.wishlist ? ' wish' : ''), 'aria-pressed': !!pressed, onclick: onClick },
-    h('span', { class: 'thumb', '--tint': TINTS[it.category] }, h('img', { src: it.image, alt: '' })), h('strong', {}, it.name), h('small', {}, [CAT_LABEL[it.category], it.color, it.pattern, it.fit].filter((x) => x && x !== '—').join(' · ')), badge);
+    h('span', { class: 'thumb', '--tint': thumbBg(it.colorHex, TINTS[it.category]) }, h('img', { src: it.image, alt: '' })), h('strong', {}, it.name), h('small', {}, [CAT_LABEL[it.category], it.color, it.pattern, it.fit].filter((x) => x && x !== '—').join(' · ')), badge);
 }
 function renderRack() {
   const filters = $('#rack-filters'); filters.replaceChildren(...[['all', '全部'], ...CATEGORIES.map((c) => [c, CAT_LABEL[c]])].map(([k, l]) => h('button', { type: 'button', class: 'chip', 'aria-pressed': studio.rackFilter === k, onclick: () => { studio.rackFilter = k; renderRack(); } }, l)));
@@ -383,7 +399,7 @@ function detailPanel(it) {
   const looksWith = db.looks.filter((l) => Object.values(l.items).includes(it.id)).length;
   const user = db.userItems.some((u) => u.id === it.id);
   return h('aside', { class: 'card detail', 'aria-label': '單品詳情' },
-    h('div', { class: 'hero-art', '--base': it.colorHex }, h('div', { class: 's' }, h('img', { src: it.image, alt: it.name }))),
+    h('div', { class: 'hero-art', '--base': it.colorHex }, h('div', { class: 's', style: { background: thumbBg(it.colorHex, 'var(--paper)') } }, h('img', { src: it.image, alt: it.name }))),
     h('div', { class: 'body' },
       h('div', {}, h('h2', { style: { margin: 0, fontSize: '22px', fontWeight: 900 } }, it.name), h('p', { class: 'muted', style: { margin: '4px 0 0' } }, [CAT_LABEL[it.category], it.color, it.pattern, it.fit, it.material, it.season].filter((x) => x && x !== '—').join(' · '))),
       it.wishlist ? h('p', { class: 'note' }, '還沒買的單品：按下面的按鈕，AI 會用你衣櫃裡現有的衣服搭它，並告訴你值不值得買。') :
