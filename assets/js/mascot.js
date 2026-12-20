@@ -224,7 +224,7 @@ function onEvent(e) {
       break;
     case 'revise:done': say(d.reply || '改好了！', { mood: 'happy', stay: 7000 }); break;
     case 'error': say(`糟糕，${d.msg || '出了點問題'}`, { mood: 'worry', stay: 9000 }); break;
-    case 'look:saved': say(`「${d.name}」收進造型卡了！到「造型卡 · 日曆」可以排進行程。`, { mood: 'happy', stay: 7000 }); break;
+    case 'look:saved': say(`「${d.name}」收進造型卡了！到「造型卡」點一下它，就能排進日曆。`, { mood: 'happy', stay: 7000 }); break;
     case 'item:saved': say(d.edit ? `「${d.name}」更新好了。` : `歡迎「${d.name}」加入衣櫃！要不要馬上用它搭一套？`, { mood: 'happy', stay: 7000 }); break;
     case 'cutout:start': say('去背中…第一次要下載模型，稍等我一下。', { mood: 'think', stay: 0 }); break;
     case 'cutout:done': say(d.ok ? '去背好了！有多出來或被切掉的地方，按「手動修整」就能修。' : (d.msg || '這張去背不太順利，可以試試手動修整。'), { mood: d.ok ? 'happy' : 'worry', stay: 8000 }); break;

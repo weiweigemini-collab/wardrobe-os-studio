@@ -324,7 +324,7 @@ function poster(outfit, variant, visual) {
 function saveLook(outfit) {
   const idx = studio.outfits.indexOf(outfit), visual = idx === 1 ? pairVisuals(visualOf(studio.outfits[0]), visualOf(outfit)) : visualOf(outfit);
   db.looks.unshift({ id: 'look-' + uid(), name: outfit.name, mood: outfit.mood || studio.occasion, items: { ...outfit.items }, occasion: studio.occasion, visual, createdAt: todayISO() });
-  if (save()) { toast(`已存成造型卡「${outfit.name}」，可以到「造型卡 · 日曆」排進行程`); emit('look:saved', { name: outfit.name }); }
+  if (save()) { toast(`已存成造型卡「${outfit.name}」，到「造型卡」就能排進日曆`); emit('look:saved', { name: outfit.name }); }
 }
 
 async function revise(command) {
@@ -696,12 +696,55 @@ function renderLooks() {
       h('div', { style: { marginLeft: 'auto', display: 'flex', gap: '6px' } }, h('button', { type: 'button', class: 'btn', 'aria-label': '上個月', onclick: () => shift(-1) }, '‹'), h('button', { type: 'button', class: 'btn', 'aria-label': '下個月', onclick: () => shift(1) }, '›'))),
     h('div', { class: 'cal-grid' }, ...'一二三四五六日'.split('').map((w) => h('span', { class: 'cal-head' }, w))),
     h('div', { class: 'cal-grid' }, ...cells));
-  view.append(tripSection());
-  view.append(h('div', { class: 'looks-layout' }, cal, dayPanel()));
+  const calView = $('#view-calendar'); calView.replaceChildren();
+  calView.append(h('div', { class: 'looks-layout' }, cal, dayPanel()));
+  calView.append(lookPicker());
+  calView.append(tripSection());
 
   view.append(h('section', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } },
-    h('div', { class: 'section-head' }, h('h2', {}, '造型卡 ', h('span', { class: 'display muted', style: { fontSize: '16px' } }, String(db.looks.length))), h('p', { class: 'muted', style: { margin: 0, fontSize: '14px' } }, '點一張卡，再按「排進這天」')),
+    h('div', { class: 'section-head' }, h('h2', {}, '造型卡 ', h('span', { class: 'display muted', style: { fontSize: '16px' } }, String(db.looks.length))), h('p', { class: 'muted', style: { margin: 0, fontSize: '14px' } }, '點一張卡，就能把它排進日曆')),
+    lookDetail(),
     db.looks.length ? h('div', { class: 'cards' }, ...db.looks.map((l, i) => lookCard(l, i))) : h('div', { class: 'placeholder' }, h('h2', {}, '還沒有造型卡'), h('p', {}, '在工作室按「存成造型卡」，就會出現在這裡。'))));
+}
+
+/** 造型卡頁：選中一張卡時，顯示它排過哪些天，並可以直接挑日期排進日曆 */
+function lookDetail() {
+  const look = looksUI.lookId && db.looks.find((l) => l.id === looksUI.lookId);
+  if (!look) return null;
+  const dates = Object.entries(db.calendar).filter(([, e]) => e.lookId === look.id).map(([d, e]) => [d, e.worn]).sort();
+  looksUI.pickDate ||= looksUI.day || todayISO();
+  const dateIn = h('input', { type: 'date', value: looksUI.pickDate, 'aria-label': '要排進哪一天', onchange: (e) => { looksUI.pickDate = e.target.value; } });
+  const schedule = () => {
+    const iso = looksUI.pickDate; if (!iso) return;
+    const prev = db.calendar[iso], prevLook = prev && db.looks.find((l) => l.id === prev.lookId);
+    if (prevLook && prevLook.id !== look.id && !confirm(`${md(iso)} 已經排了「${prevLook.name}」，要換成「${look.name}」嗎？`)) return;
+    if (prev?.worn && prev.lookId !== look.id) for (const id of Object.values(prevLook?.items || {})) db.wear[id] = (db.wear[id] || []).filter((d) => d !== iso);
+    db.calendar[iso] = { lookId: look.id, worn: false };
+    looksUI.day = iso; looksUI.month = iso.slice(0, 7);
+    if (save()) { toast(`「${look.name}」排進 ${md(iso)}`); renderLooks(); renderRack(); }
+  };
+  const goDay = (iso) => { looksUI.day = iso; looksUI.month = iso.slice(0, 7); location.hash = '#calendar'; };
+  return h('section', { class: 'card look-detail', 'aria-label': '選中的造型卡' },
+    h('div', { class: 'ld-head' }, h('div', {}, h('p', { class: 'muted', style: { margin: 0, fontSize: '13px' } }, '已選擇'), h('h3', { style: { margin: '2px 0 0', fontSize: '20px', fontWeight: 900 } }, look.name)),
+      h('button', { type: 'button', class: 'btn', 'aria-label': '取消選擇', onclick: () => { looksUI.lookId = null; renderLooks(); } }, '✕')),
+    h('p', { style: { margin: 0, lineHeight: 1.7 } }, CATEGORIES.map((c) => itemById(look.items[c])?.name).filter(Boolean).join(' · ')),
+    h('div', { class: 'ld-schedule' }, h('span', { style: { fontWeight: 800 } }, '📅 排進日曆'), dateIn, h('button', { type: 'button', class: 'btn btn-pop', onclick: schedule }, '排進這天')),
+    dates.length ? h('div', { class: 'ld-dates' }, h('span', { class: 'muted', style: { fontSize: '13px' } }, '已排的日子：'), ...dates.map(([d, worn]) => h('button', { type: 'button', class: 'chip', onclick: () => goDay(d) }, `${md(d)}${worn ? ' ✓已穿' : ''}`))) : null);
+}
+
+/** 日曆頁：選了某一天後，從這裡挑一張造型卡排進去（跟造型卡頁共用同一份資料） */
+function lookPicker() {
+  if (!db.looks.length) return h('section', { class: 'card look-picker' }, h('p', { class: 'muted', style: { margin: 0 } }, '還沒有造型卡。到「造型卡」頁或在工作室按「存成造型卡」，就能排進日曆。'));
+  return h('section', { class: 'look-picker', 'aria-label': '挑一張造型卡排進這天' },
+    h('div', { class: 'section-head' }, h('h2', { style: { fontSize: '18px' } }, `點一張造型卡，直接排進 ${md(looksUI.day)}`), h('a', { class: 'muted', href: '#looks', style: { fontSize: '14px' } }, '看全部造型卡 →')),
+    h('div', { class: 'picker-strip' }, ...db.looks.map((l, i) => lookCard(l, i, (look) => {
+      const iso = looksUI.day, prev = db.calendar[iso], prevLook = prev && db.looks.find((x) => x.id === prev.lookId);
+      if (prevLook?.id === look.id) return;
+      if (prevLook && !confirm(`${md(iso)} 已經排了「${prevLook.name}」，要換成「${look.name}」嗎？`)) return;
+      if (prev?.worn) for (const id of Object.values(prevLook?.items || {})) db.wear[id] = (db.wear[id] || []).filter((d) => d !== iso);
+      db.calendar[iso] = { lookId: look.id, worn: false };
+      if (save()) { toast(`「${look.name}」排進 ${md(iso)}`); renderLooks(); renderRack(); requestAnimationFrame(() => $('#view-calendar .detail')?.scrollIntoView({ behavior: 'smooth', block: 'center' })); }
+    }))));
 }
 /* ---------------- 旅行打包清單 ---------------- */
 const tripUI = { busy: false, error: '', form: null };
@@ -779,26 +822,24 @@ function tripSection() {
   return box;
 }
 
-function lookCard(look, i) {
+function lookCard(look, i, onPick) {
   const art = artNode({ ...look, label: '' }, i, { stickers: false });
   const its = CATEGORIES.map((c) => itemById(look.items[c])).filter(Boolean).slice(0, 4);
   its.forEach((it, k) => art.append(h('span', { class: 'mini-sticker', style: { left: `${12 + k * 22}%`, top: k % 2 ? '44%' : '18%', transform: `rotate(${k % 2 ? 5 : -5}deg)` } }, h('img', { src: it.image, alt: '' }))));
   const worn = Object.values(db.calendar).filter((e) => e.lookId === look.id && e.worn).length;
-  return h('button', { type: 'button', class: 'look-card', 'aria-pressed': looksUI.lookId === look.id, onclick: () => { looksUI.lookId = looksUI.lookId === look.id ? null : look.id; renderLooks(); } },
+  return h('button', { type: 'button', class: 'look-card', 'aria-pressed': looksUI.lookId === look.id, onclick: onPick ? () => onPick(look) : () => { looksUI.lookId = looksUI.lookId === look.id ? null : look.id; looksUI.pickDate = null; renderLooks(); if (looksUI.lookId) requestAnimationFrame(() => $('#view-looks .look-detail')?.scrollIntoView({ behavior: 'smooth', block: 'center' })); } },
     art, h('span', { class: 'info' }, h('h3', {}, look.name), h('p', {}, `${its.length} 件 · 已穿 ${worn} 次${look.occasion ? ' · ' + look.occasion : ''}`)));
 }
 function dayPanel() {
   const iso = looksUI.day; const e = db.calendar[iso]; const look = e && db.looks.find((l) => l.id === e.lookId);
   const label = `${+iso.slice(5, 7)} 月 ${+iso.slice(8)} 日`;
-  const picked = looksUI.lookId && db.looks.find((l) => l.id === looksUI.lookId);
   const body = h('div', { class: 'body' });
   if (look) {
     body.append(h('p', { style: { margin: 0, lineHeight: 1.7 } }, CATEGORIES.map((c) => itemById(look.items[c])?.name).filter(Boolean).join(' · ')));
     if (!e.worn) body.append(h('button', { type: 'button', class: 'btn btn-ink', onclick: () => { e.worn = true; for (const id of Object.values(look.items)) { const arr = (db.wear[id] ||= []); if (!arr.includes(iso)) arr.push(iso); } save(); toast('已記錄，衣物的穿著次數都 ＋1'); renderLooks(); renderRack(); } }, '穿了！記錄已穿'));
     else body.append(h('p', { class: 'note' }, '這天已記錄為已穿，衣物的穿著次數已經加上。'));
     body.append(h('button', { type: 'button', class: 'btn', onclick: () => { if (e.worn) for (const id of Object.values(look.items)) db.wear[id] = (db.wear[id] || []).filter((d) => d !== iso); delete db.calendar[iso]; save(); renderLooks(); renderRack(); } }, '移除這天的安排'));
-  } else body.append(h('p', { class: 'muted', style: { margin: 0 } }, '這天還沒安排。從下方點一張造型卡，再按下面的按鈕。'));
-  if (picked && (!look || picked.id !== look.id)) body.append(h('button', { type: 'button', class: 'btn btn-pop', onclick: () => { db.calendar[iso] = { lookId: picked.id, worn: false }; looksUI.lookId = null; save(); toast(`「${picked.name}」排進 ${label}`); renderLooks(); } }, `把「${picked.name}」排進這天`));
+  } else body.append(h('p', { class: 'muted', style: { margin: 0 } }, '這天還沒安排。點下面任一張造型卡，就會排進這天。'));
   const art = look ? artNode({ ...look, label: '' }, 0, { stickers: false }) : h('div', { class: 'art', '--base': 'var(--paper)', style: { height: '160px' } });
   art.style.height = '200px';
   art.append(h('div', { class: 'poster-title' }, h('div', { class: 'poster-name' }, h('p', {}, `${label} · ${look ? (e.worn ? '已穿' : '計畫中') : '還沒安排'}`), h('h2', {}, look ? look.name : '空白的一天'))));
@@ -882,7 +923,7 @@ function onRemoteChange() {
   // 正在去背、修整或打字時先不重畫，避免打斷；下次重畫時就會看到新資料
   const d = closet.draft, typing = document.activeElement?.closest?.('.add-form');
   if (v === 'closet' && !(d?.busy || d?.erasing || typing)) renderCloset();
-  if (v === 'looks') renderLooks();
+  if (v === 'looks' || v === 'calendar') renderLooks();
   toast('已同步其他裝置的更新'); emit('sync:remote');
 }
 const SYNC_LABEL = { off: '未同步', idle: '同步', syncing: '同步中…', ok: '已同步', error: '同步失敗', offline: '離線中' };
@@ -950,13 +991,16 @@ function renderSyncDialog(prefill = '') {
   dlg.replaceChildren(wrap);
 }
 
+let lastView = null;
 function route() {
   const v = (location.hash || '#studio').slice(1);
-  const view = ['studio', 'closet', 'looks'].includes(v) ? v : 'studio';
-  for (const id of ['studio', 'closet', 'looks']) $('#view-' + id).hidden = id !== view;
-  document.querySelectorAll('.nav a').forEach((a) => { if (a.dataset.view === view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  const VIEWS = ['studio', 'closet', 'looks', 'calendar'];
+  const view = VIEWS.includes(v) ? v : 'studio';
+  for (const id of VIEWS) $('#view-' + id).hidden = id !== view;
+  if (view !== lastView) { window.scrollTo(0, 0); lastView = view; }
+  document.querySelectorAll('.tabbar a').forEach((a) => { if (a.dataset.view === view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   if (view === 'closet') renderCloset();
-  if (view === 'looks') renderLooks();
+  if (view === 'looks' || view === 'calendar') renderLooks();
   emit('route', { view });
 }
 

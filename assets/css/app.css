@@ -412,3 +412,39 @@ select option:checked{color:#1D1A26;font-weight:800;background:#FFE3EE}
 @media (max-width:640px){.cat-btn{min-width:70px}.cat-ring{width:64px;height:64px}.cat-pic{width:54px;height:54px}.cat-label{font-size:13px}}
 .cat-mosaic{display:grid;grid-template-columns:1fr 1fr;width:100%;height:100%;padding:8px;gap:1px;background:var(--paper)}
 .cat-mosaic img{width:100%;height:100%;object-fit:contain}
+
+/* ---- 主要導覽：電腦版左側欄、手機版底部分頁列 ---- */
+.tabbar{--nav-fill:var(--paper);position:fixed;z-index:30;background:var(--paper);display:flex}
+.tabbar a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-decoration:none;color:var(--muted);font-weight:800;font-size:13px;border-radius:var(--r-md);transition:color .15s,background .15s}
+.tabbar svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.tabbar a:hover{color:var(--ink)}
+.tabbar a[aria-current="page"]{color:var(--ink)}
+.tabbar a[aria-current="page"] svg{stroke-width:2.3}
+.tabbar a:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+@media (min-width:900px){
+  body{padding-left:104px}
+  .tabbar{left:0;top:0;bottom:0;width:104px;flex-direction:column;gap:10px;padding:96px 10px 20px;border-right:var(--border-w) solid var(--ink)}
+  .tabbar a{padding:12px 4px}
+  .tabbar a[aria-current="page"]{background:var(--pink);color:var(--white,#fff);border:var(--border-w) solid var(--ink);box-shadow:var(--shadow-xs) var(--shadow-xs) 0 var(--ink)}
+  .tabbar a[aria-current="page"]{--nav-fill:var(--pink)}
+}
+@media (max-width:899.98px){
+  body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+  .tabbar{left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);padding:6px 8px calc(6px + env(safe-area-inset-bottom));border-top:var(--border-w) solid var(--ink)}
+  .tabbar a{padding:6px 0;font-size:12px;gap:3px}
+  .tabbar a span{line-height:1}
+  .tabbar a[aria-current="page"]{color:var(--pink)}
+  .tabbar a[aria-current="page"] svg{background:color-mix(in srgb,var(--pink) 16%,transparent);border-radius:999px;padding:3px 14px;width:54px;box-sizing:content-box;height:22px}
+  .mascot{bottom:calc(84px + env(safe-area-inset-bottom))}
+  .toast{bottom:calc(88px + env(safe-area-inset-bottom))}
+}
+
+/* 造型卡頁：選中卡片的排程面板；日曆頁：橫向挑卡 */
+.look-detail{display:flex;flex-direction:column;gap:12px;padding:18px 20px;background:var(--cream)}
+.ld-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.ld-schedule{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.ld-schedule input[type=date]{font:inherit;padding:8px 10px;border:var(--border-w) solid var(--ink);border-radius:var(--r-sm);background:var(--paper)}
+.ld-dates{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.look-picker{display:flex;flex-direction:column;gap:10px}
+.picker-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(190px,220px);gap:14px;overflow-x:auto;padding:4px 4px 12px;scroll-snap-type:x proximity}
+.picker-strip>*{scroll-snap-align:start}
