@@ -263,24 +263,31 @@ function posterShell(label, loading) {
   return h('article', { class: 'card poster' + (loading ? ' loading' : '') }, h('div', { class: 'art' }), h('div', { class: 'poster-body' }, h('p', { class: 'muted', style: { margin: 0 } }, `方案 ${label}`)));
 }
 
-/**
- * 根據造型名稱與場合，回傳對應的造型卡背景主題 class（樣式在 look-card-themes.css）
- * @param {string} title - 造型卡標題（例如：「聖誕夜約會」、「復古賽車」）
- * @param {string} occasion - 場合標籤（例如：「週末看展」、「朋友聚餐」）
- */
-function getLookCardTheme(title = '', occasion = '') {
-  const text = `${title} ${occasion}`;
-  if (/賽車|競速|街頭|龐克|運動|Y2K/i.test(text)) return 'theme-racing';
+/** 用一段文字比對造型卡背景主題（樣式在 look-card-themes.css），比不到回傳 null */
+function matchThemeByText(text = '') {
+  if (/賽車|競速|街頭|龐克/i.test(text)) return 'theme-racing';
+  if (/酷色|藝術|潑墨|撞色|前衛|畫廊/i.test(text)) return 'theme-art-pop';
+  if (/暖色|探索|大地|戶外|露營|秋冬|美拉德|焦糖/i.test(text)) return 'theme-warm-explore';
   if (/聖誕|跨年|約會|派對|微醺|浪漫|晚宴/i.test(text)) return 'theme-festive';
-  if (/看展|俐落|極簡|通勤|正式|都會|藝文|美術館/i.test(text)) return 'theme-gallery';
-  if (/暖色|探索|大地|戶外|露營|秋冬|復古|文青|美拉德/i.test(text)) return 'theme-organic';
-  return 'theme-casual'; // 預設：丹寧、休閒、日常、聚餐等百搭風格
+  if (/科技|Y2K|未來|機能|賽博/i.test(text)) return 'theme-tech-y2k';
+  if (/看展|俐落|極簡|通勤|正式|都會|美術館/i.test(text)) return 'theme-gallery';
+  if (/丹寧|日常|休閒|聚餐|輕鬆|校園/i.test(text)) return 'theme-casual';
+  return null;
+}
+/** 造型卡背景主題：造型名稱優先，名稱比不到才看場合，都沒有就用丹寧日常 */
+function getLookCardTheme(title = '', occasion = '') {
+  return matchThemeByText(title) || matchThemeByText(occasion) || 'theme-casual';
 }
 
 function artNode(outfit, variant, { stickers = true, interactive = true } = {}) {
   // 背景改用語意主題（依造型名稱與場合），不再輪流套用格紋／圓點
   const theme = getLookCardTheme(outfit.name, outfit.occasion ?? (outfit.label ? studio.occasion : '')); // 造型卡用自己存的場合；A/B 用目前選的場合
   const art = h('div', { class: `art look-card-bg ${theme}` + (outfit.items.outerwear ? '' : ' no-outer') });
+  if (theme === 'theme-art-pop') { // 潑墨撞色用這套的前兩個主色
+    const [c1, c2] = paletteOf(outfit);
+    if (c1) art.style.setProperty('--card-c1', c1.hex);
+    if (c2) art.style.setProperty('--card-c2', c2.hex);
+  }
   if (!stickers) return art;
   for (const c of CATEGORIES) {
     const it = itemById(outfit.items[c]); if (!it) continue;
