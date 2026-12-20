@@ -346,3 +346,18 @@ select option:checked{color:#1D1A26;font-weight:800;background:#FFE3EE}
 .sync-join input{flex:1 1 auto;min-width:9em;min-height:50px}
 .sync-step .sync-join .btn{width:auto;flex:0 0 auto;padding:0 24px}
 @media (max-width:400px){.sync-join{flex-direction:column}.sync-step .sync-join .btn{width:100%}}
+
+/* 今日天氣 */
+.weather{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:4px 0 14px;padding:10px 14px;border:var(--border-w-thin) solid var(--ink);border-radius:var(--r-md);background:var(--sky);font-size:14px}
+.weather:empty{display:none}
+.weather-main{display:inline-flex;align-items:center;gap:6px}
+.weather-icon{font-size:20px}
+.weather-city{min-height:32px;padding:0 8px;border:var(--border-w-thin) solid var(--ink);border-radius:var(--r-sm);background:var(--white);font-weight:700}
+.weather-note{display:inline-flex;align-items:center;gap:8px;color:var(--muted)}
+.weather-undo{padding:2px 10px;border:var(--border-w-thin) solid var(--ink);border-radius:999px;background:var(--white);font-size:13px;font-weight:700}
+
+/* 每穿一次成本 */
+.cpw-line{margin:0;padding:8px 12px;border-radius:var(--r-sm);background:var(--cream);font-size:14px;line-height:1.6}
+.item .cpw-small{display:block;color:var(--ink);font-weight:700}
+.sort-select{min-height:36px;padding:0 10px;border:var(--border-w-thin) solid var(--ink);border-radius:var(--r-sm);background:var(--white);font-weight:700}
+.section-head{flex-wrap:wrap;gap:8px}

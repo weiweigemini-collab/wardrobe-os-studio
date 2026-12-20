@@ -2,7 +2,8 @@
 import { loadImage, toCanvas, quickCutout, aiCutout, clothesCutout, dominantColor, toDataUrl, trim as trimCanvas, cleanAlpha } from './cutout.js';
 import * as Sync from './sync.js';
 import { shouldShowCover, showCover } from './cover.js';
-import { initMascot } from './mascot.js'; // 小助理「搭搭」；不要時刪掉這行即可
+import { initMascot } from './mascot.js';
+import { CITIES, getCity, setCity, loadWeather, describe as weatherText, conditionsFor } from './weather.js'; // 小助理「搭搭」；不要時刪掉這行即可
 import qrcode from '../vendor/qrcode.mjs';
 import { CATEGORIES, CAT_LABEL, buildContext, sanitizeItems, validateOutfit, repairOutfit } from '../../shared/outfit-rules.mjs';
 
@@ -344,6 +345,17 @@ async function revise(command) {
 }
 
 /* ---------------- 衣櫃貨架（工作室下方） ---------------- */
+/* 每穿一次的成本（Cost-per-wear） */
+const money = (n) => 'NT$' + Math.round(n).toLocaleString('zh-TW');
+const hasPrice = (it) => Number.isFinite(it.price) && it.price > 0;
+const cpw = (it) => (hasPrice(it) ? it.price / Math.max(1, wearCount(it.id)) : null);
+function cpwLine(it) {
+  if (!hasPrice(it)) return null;
+  if (it.wishlist) { const n = Math.max(1, Math.ceil(it.price / 100)); return `價格 ${money(it.price)}：買了之後要穿 ${n} 次，每次才會低於 NT$100`; }
+  const n = wearCount(it.id);
+  return n ? `價格 ${money(it.price)} · 穿了 ${n} 次，每穿一次 ${money(it.price / n)}` : `價格 ${money(it.price)} · 還沒穿過，穿第一次就是 ${money(it.price)}`;
+}
+
 /* 單品縮圖背景：依衣服本身的顏色自動挑一個「看得清楚」的底色
    - 有彩度的衣服 → 用互補色相（淺藍上衣 → 暖杏色底）
    - 黑白灰等中性色 → 用冷調灰藍
@@ -363,7 +375,7 @@ function thumbBg(hex, fallback) {
 function itemTile(it, { onClick, pressed }) {
   const badge = it.wishlist ? h('span', { class: 'badge wish' }, '願望') : isCold(it) ? h('span', { class: 'badge warn' }, wearCount(it.id) ? `冷宮 ${coldDays(it.id)} 天` : '還沒穿過') : h('span', { class: 'badge' }, `${wearCount(it.id)} 次`);
   return h('button', { type: 'button', class: 'item' + (it.wishlist ? ' wish' : ''), 'aria-pressed': !!pressed, onclick: onClick },
-    h('span', { class: 'thumb', '--tint': thumbBg(it.colorHex, TINTS[it.category]) }, h('img', { src: it.image, alt: '' })), h('strong', {}, it.name), h('small', {}, [CAT_LABEL[it.category], it.color, it.pattern, it.fit].filter((x) => x && x !== '—').join(' · ')), badge);
+    h('span', { class: 'thumb', '--tint': thumbBg(it.colorHex, TINTS[it.category]) }, h('img', { src: it.image, alt: '' })), h('strong', {}, it.name), (hasPrice(it) && !it.wishlist ? h('small', { class: 'cpw-small' }, `每次 ${money(cpw(it))}`) : null), h('small', {}, [CAT_LABEL[it.category], it.color, it.pattern, it.fit].filter((x) => x && x !== '—').join(' · ')), badge);
 }
 function renderRack() {
   const filters = $('#rack-filters'); filters.replaceChildren(...[['all', '全部'], ...CATEGORIES.map((c) => [c, CAT_LABEL[c]])].map(([k, l]) => h('button', { type: 'button', class: 'chip', 'aria-pressed': studio.rackFilter === k, onclick: () => { studio.rackFilter = k; renderRack(); } }, l)));
@@ -384,18 +396,25 @@ function renderCloset() {
   const cold = owned.filter(isCold);
   view.append(h('section', { class: 'overview', 'aria-label': '衣櫃概況' },
     h('div', {}, h('b', {}, '衣櫃的顏色組成'), h('div', { class: 'colorbar', role: 'img', 'aria-label': '衣櫃顏色比例' }, ...[...colorW].sort((a, b) => b[1] - a[1]).map(([hex, n]) => h('span', { style: { flex: n, background: hex } })))),
+    (() => { const priced = wardrobe().filter((it) => !it.wishlist && hasPrice(it)); if (!priced.length) return null;
+      const total = priced.reduce((t, it) => t + it.price, 0), wears = priced.reduce((t, it) => t + wearCount(it.id), 0);
+      const worst = priced.slice().sort((a, b) => cpw(b) - cpw(a))[0];
+      return h('div', {}, h('b', {}, '💰 衣櫃花費'), h('p', { style: { margin: 0, fontSize: '14px', lineHeight: 1.7 } }, `${priced.length} 件有填價格，共 ${money(total)}`, h('br'), `平均每穿一次 ${money(total / Math.max(1, wears))}`, h('br'), `最不划算：${worst.name}（每次 ${money(cpw(worst))}）`)); })(),
     h('div', {}, h('b', {}, '最常穿'), h('ol', { style: { margin: 0, paddingLeft: '20px', lineHeight: 1.8 } }, ...top3.map((it) => h('li', {}, `${it.name} · ${wearCount(it.id)} 次`)))),
     h('div', { style: { background: 'var(--yellow)' } }, h('b', {}, `冷宮單品 · ${cold.length} 件`), h('p', { style: { margin: 0, fontSize: '14px' } }, cold.length ? cold.map((it) => it.name).join('、') + ' 超過 30 天沒穿了。' : '每件衣服最近都有穿到，很棒！'),
       cold.length ? h('button', { type: 'button', class: 'btn btn-ink', style: { alignSelf: 'flex-start' }, onclick: () => { location.hash = '#studio'; setHero(cold[0].id, { scroll: true }); } }, '幫它找搭配 →') : null)));
 
+  const SORTS = { default: ['預設排序', null], most: ['最常穿', (a, b) => wearCount(b.id) - wearCount(a.id)], least: ['最少穿', (a, b) => wearCount(a.id) - wearCount(b.id)], cpw: ['每穿一次成本（高→低）', (a, b) => (cpw(b) ?? -1) - (cpw(a) ?? -1)], price: ['價格（高→低）', (a, b) => (b.price || 0) - (a.price || 0)] };
   const list = wardrobe().filter((it) => (closet.tab === 'wish') === !!it.wishlist);
+  if (SORTS[closet.sort]?.[1]) list.sort(SORTS[closet.sort][1]);
+  const sortSel = h('select', { class: 'sort-select', 'aria-label': '衣櫃排序', onchange: (e) => { closet.sort = e.target.value; renderCloset(); } }, ...Object.entries(SORTS).map(([k, [label]]) => h('option', { value: k, selected: k === (closet.sort || 'default') }, label)));
   if (!closet.picked || !list.some((it) => it.id === closet.picked)) closet.picked = list[0]?.id || null;
   const sel = itemById(closet.picked);
   const layout = h('div', { class: 'closet-layout' },
     h('section', { 'aria-label': '衣物清單' },
       h('div', { class: 'section-head' }, h('div', { role: 'tablist', style: { display: 'flex', gap: '6px' } },
         h('button', { type: 'button', role: 'tab', class: 'chip', 'aria-selected': closet.tab === 'owned', 'aria-pressed': closet.tab === 'owned', onclick: () => { closet.tab = 'owned'; renderCloset(); } }, `我的衣櫃 ${wardrobe().filter((i) => !i.wishlist).length}`),
-        h('button', { type: 'button', role: 'tab', class: 'chip', 'aria-selected': closet.tab === 'wish', 'aria-pressed': closet.tab === 'wish', onclick: () => { closet.tab = 'wish'; renderCloset(); } }, `願望清單 ${wardrobe().filter((i) => i.wishlist).length}`))),
+        h('button', { type: 'button', role: 'tab', class: 'chip', 'aria-selected': closet.tab === 'wish', 'aria-pressed': closet.tab === 'wish', onclick: () => { closet.tab = 'wish'; renderCloset(); } }, `願望清單 ${wardrobe().filter((i) => i.wishlist).length}`)), sortSel),
       closet.tab === 'wish' ? h('p', { class: 'note', style: { background: 'var(--sky)' } }, '兩種試穿方式：① 點一件，按「試穿看看」，讓它當主角；② 在工作室勾選「試穿願望清單」，AI 會在兩套裡都放進至少一件還沒買的單品，並給你購買建議。') : null,
       list.length ? h('div', { class: 'rack' }, ...list.map((it) => itemTile(it, { pressed: it.id === closet.picked, onClick: () => { closet.picked = it.id; renderCloset(); } }))) : emptyState(closet.tab === 'wish')),
     sel ? detailPanel(sel) : null);
@@ -424,6 +443,7 @@ function detailPanel(it) {
       h('div', {}, h('h2', { style: { margin: 0, fontSize: '22px', fontWeight: 900 } }, it.name), h('p', { class: 'muted', style: { margin: '4px 0 0' } }, [CAT_LABEL[it.category], it.color, it.pattern, it.fit, it.material, it.season].filter((x) => x && x !== '—').join(' · '))),
       it.wishlist ? h('p', { class: 'note' }, '還沒買的單品：按下面的按鈕，AI 會用你衣櫃裡現有的衣服搭它，並告訴你值不值得買。') :
         h('div', { class: 'stats' }, h('div', {}, h('p', {}, '穿過'), h('p', {}, `${wearCount(it.id)} 次`)), h('div', {}, h('p', {}, '上次穿'), h('p', {}, lastWorn(it.id)?.slice(5).replace('-', '/') || '—')), h('div', {}, h('p', {}, '造型卡'), h('p', {}, `${looksWith} 張`))),
+      cpwLine(it) ? h('p', { class: 'cpw-line' }, '💰 ', cpwLine(it)) : null,
       it.note ? h('p', { style: { margin: 0, fontSize: '14px', lineHeight: 1.6, whiteSpace: 'pre-wrap' } }, h('b', {}, '備註：'), it.note) : null,
       h('p', { style: { margin: 0, fontSize: '14px', lineHeight: 1.6 } }, ...(it.category === 'shoes' ? ['好走 ', '★'.repeat(it.walk), '　'] : []), '保暖 ', '★'.repeat(it.warmth), '　正式 ', '★'.repeat(it.formality)),
       h('button', { type: 'button', class: 'btn btn-pop', onclick: () => { location.hash = '#studio'; setHero(it.id, { scroll: true }); } }, it.wishlist ? '試穿看看：用我的衣櫃搭它 →' : '以這件開始搭配 →'),
@@ -501,6 +521,7 @@ function addForm() {
         field('圖案', select('pattern', ['素面', '條紋', '格紋', '印花', '圓點', '拼接'].map((v) => [v, v]))),
         field('版型', select('fit', ['合身', '寬鬆', '寬版', '直筒', '喇叭', '短版', '—'].map((v) => [v, v]))),
         field('材質（選填）', input('material', { maxlength: 30, placeholder: '針織、丹寧…' })),
+        field('價格（選填，NT$）', h('input', { type: 'number', inputmode: 'numeric', min: 0, max: 1000000, step: 1, value: d.price ?? '', placeholder: '例如 1290', oninput: (e) => { const v = e.target.value.trim(); d.price = v === '' ? undefined : Math.max(0, Math.min(1e6, Math.round(+v))); } })),
         field('季節', select('season', ['四季', '春夏', '秋冬', '春秋'].map((v) => [v, v]))),
         d.category === 'shoes' ? field('好走程度', score('walk')) : null, field('保暖程度', score('warmth')), field('正式程度', score('formality')),  // 好走程度只對鞋子有意義
         h('label', { class: 'wide' }, '描述／備註（選填，AI 搭配時會參考）', h('textarea', { maxlength: 200, rows: 3, placeholder: '例如：布料偏薄、袖口有反摺、想搭白鞋、在網路上看到價格約 NT$1,200', oninput: (e) => { d.note = e.target.value; counter.textContent = `${e.target.value.length} / 200`; } }, d.note || ''), counter),
@@ -684,6 +705,36 @@ function dayPanel() {
 }
 
 /* ---------------- 路由與啟動 ---------------- */
+/* ---------------- 今日天氣：自動勾選穿搭條件 ---------------- */
+const weather = { state: 'loading', w: null, msg: '', applied: [] };
+function applyWeatherConds(list) {
+  for (const c of weather.applied) { studio.conditions.delete(c); if (!CONDITIONS.includes(c)) studio.customConds = studio.customConds.filter((x) => x !== c); }
+  for (const c of list) { if (!CONDITIONS.includes(c) && !studio.customConds.includes(c)) studio.customConds.push(c); studio.conditions.add(c); }
+  weather.applied = list; renderSentence();
+}
+async function initWeather(cityId = getCity()) {
+  weather.state = 'loading'; renderWeather();
+  try {
+    weather.w = await loadWeather(cityId); weather.state = 'ok';
+    const conds = conditionsFor(weather.w); applyWeatherConds(conds);
+    const [icon, text] = weatherText(weather.w.code);
+    emit('weather', { line: `${weather.w.city}今天${text}，${weather.w.tmin}～${weather.w.tmax}°C${weather.w.rain >= 30 ? `，降雨機率 ${weather.w.rain}%` : ''}。` + (conds.length ? `我先幫你勾了「${conds.join('」「')}」。` : '天氣不錯，條件就照你習慣的來。'), icon });
+  } catch (e) { weather.state = 'error'; weather.msg = e.message || '天氣暫時抓不到'; applyWeatherConds([]); }
+  renderWeather();
+}
+function renderWeather() {
+  const box = $('#weather'); if (!box) return;
+  const sel = h('select', { class: 'weather-city', 'aria-label': '天氣地點', onchange: (e) => { setCity(e.target.value); initWeather(e.target.value); } },
+    ...CITIES.map((c) => h('option', { value: c.id, selected: c.id === getCity() }, c.name)));
+  if (weather.state === 'loading') return box.replaceChildren(h('span', { class: 'weather-main' }, '⏳ 正在看今天的天氣…'), sel);
+  if (weather.state === 'error') return box.replaceChildren(h('span', { class: 'weather-main muted' }, `🌡️ ${weather.msg}，條件請自己勾選`), sel);
+  const w = weather.w, [icon, text] = weatherText(w.code);
+  box.replaceChildren(
+    h('span', { class: 'weather-main' }, h('span', { class: 'weather-icon', 'aria-hidden': 'true' }, icon), h('b', {}, `${w.city} ${text}`), ` ${w.tmin}～${w.tmax}°C · 降雨 ${w.rain}%`),
+    sel,
+    weather.applied.length ? h('span', { class: 'weather-note' }, `已依天氣勾選：${weather.applied.join('、')}`, h('button', { type: 'button', class: 'weather-undo', onclick: () => applyWeatherConds([]) || renderWeather() }, '不要套用')) : h('span', { class: 'weather-note' }, '今天天氣溫和，不用特別調整'));
+}
+
 /* ---------------- 舊照片的去背雜訊清理（每台裝置只跑一次） ---------------- */
 const CLEAN_KEY = 'wos.clean.v1';
 async function cleanOne(src) {
@@ -819,6 +870,7 @@ async function start() {
   Sync.init({ getDb: () => db, setDb: (next) => { db = { ...db, ...next }; }, persist, onRemoteChange });
   setupSyncUI();
   initMascot({ tips: mascotTips });
+  initWeather();
   if (MOCK) $('#engine').textContent = 'AI 引擎：模擬模式（?mock=1）';
   $('#allow-wish').addEventListener('change', (e) => {
     studio.allowWish = e.target.checked;

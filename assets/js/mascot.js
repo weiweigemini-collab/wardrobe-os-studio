@@ -229,6 +229,11 @@ function onEvent(e) {
     case 'cutout:start': say('去背中…第一次要下載模型，稍等我一下。', { mood: 'think', stay: 0 }); break;
     case 'cutout:done': say(d.ok ? '去背好了！有多出來或被切掉的地方，按「手動修整」就能修。' : (d.msg || '這張去背不太順利，可以試試手動修整。'), { mood: d.ok ? 'happy' : 'worry', stay: 8000 }); break;
     case 'sync:remote': say('另一台裝置有更新，我幫你同步過來了！', { mood: 'happy', stay: 5000 }); break;
+    case 'weather':
+      // 開站打招呼之後再報天氣，避免互相蓋掉
+      if (!window.__wosCover) idleTimer = setTimeout(() => { if (root && root.dataset.mood !== 'think') say(`${d.icon} ${d.line}`, { mood: 'happy', stay: 9000 }); }, 3200);
+      else window.addEventListener('wos', function once(e) { if (e.detail?.type === 'cover:closed') { window.removeEventListener('wos', once); setTimeout(() => say(`${d.icon} ${d.line}`, { mood: 'happy', stay: 9000 }), 3200); } });
+      break;
     case 'worn': say('記錄好了！常穿的單品我都會幫你記著。', { mood: 'happy', stay: 5000 }); break;
     case 'route':
       if (d.view === lastView) break;
