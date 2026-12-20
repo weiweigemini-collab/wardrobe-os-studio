@@ -341,3 +341,8 @@ select optgroup{color:#16130F;background:#F4EFE6;font-weight:900;font-style:norm
 select option,select optgroup{background:#fff;color:#6B6577;font-weight:500}
 select optgroup{color:#1D1A26;font-weight:900;font-style:normal}
 select option:checked{color:#1D1A26;font-weight:800;background:#FFE3EE}
+/* 同步碼輸入框：原本被「加入」按鈕（width:100%）擠成一條縫 */
+.sync-join{align-items:stretch}
+.sync-join input{flex:1 1 auto;min-width:9em;min-height:50px}
+.sync-step .sync-join .btn{width:auto;flex:0 0 auto;padding:0 24px}
+@media (max-width:400px){.sync-join{flex-direction:column}.sync-step .sync-join .btn{width:100%}}
