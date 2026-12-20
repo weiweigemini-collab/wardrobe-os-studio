@@ -361,3 +361,36 @@ select option:checked{color:#1D1A26;font-weight:800;background:#FFE3EE}
 .item .cpw-small{display:block;color:var(--ink);font-weight:700}
 .sort-select{min-height:36px;padding:0 10px;border:var(--border-w-thin) solid var(--ink);border-radius:var(--r-sm);background:var(--white);font-weight:700}
 .section-head{flex-wrap:wrap;gap:8px}
+
+/* 旅行打包清單 */
+.trip{display:flex;flex-direction:column;gap:16px;padding:24px}
+.trip-head h2{margin:0;font-size:24px;font-weight:900}
+.trip-head p{margin:4px 0 0;font-size:14px}
+.trip-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;align-items:end}
+.trip-form label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700}
+.trip-form .wide{grid-column:span 2}
+.trip-form input,.trip-form select{min-height:44px;padding:0 12px;border:var(--border-w) solid var(--ink);border-radius:var(--r-sm);background:var(--white);font-size:15px}
+.trip-form .btn{min-height:48px}
+.trip-summary{margin:0;font-size:15px}
+.trip-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(260px,1fr);gap:18px;align-items:start}
+.trip-days{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.trip-day{display:flex;flex-direction:column;gap:8px;padding:14px;border:var(--border-w) solid var(--ink);border-radius:var(--r-md);background:var(--white);box-shadow:var(--shadow-sm)}
+.trip-day-head{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;font-size:13px}
+.trip-day-head b{font-family:var(--font-display);font-size:16px}
+.trip-title{margin:0;font-weight:900;font-size:16px}
+.trip-items{display:flex;flex-wrap:wrap;gap:6px}
+.trip-item{width:52px;height:52px;border-radius:10px;display:flex;align-items:center;justify-content:center;border:var(--border-w-thin) solid var(--ink)}
+.trip-item img{width:40px;height:40px;object-fit:contain}
+.trip-note{margin:0;font-size:13px}
+.trip-pack{display:flex;flex-direction:column;gap:12px;padding:16px;border:var(--border-w) dashed var(--ink);border-radius:var(--r-md);background:var(--cream)}
+.trip-pack-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.trip-pack h3{margin:0;font-size:17px}
+.trip-group{display:flex;flex-direction:column;gap:4px}
+.trip-group .kicker{margin:0}
+.trip-check{display:flex;align-items:center;gap:8px;min-height:36px;font-size:15px;cursor:pointer}
+.trip-check input{width:20px;height:20px;accent-color:var(--pink)}
+.trip-check small{margin-left:auto}
+.trip-check.done span{text-decoration:line-through;color:var(--muted)}
+.trip-actions{display:flex;flex-wrap:wrap;gap:8px}
+.trip-actions .btn{flex:1 1 160px}
+@media (max-width:760px){.trip-grid{grid-template-columns:1fr}.trip-form .wide{grid-column:auto}.trip{padding:18px}}

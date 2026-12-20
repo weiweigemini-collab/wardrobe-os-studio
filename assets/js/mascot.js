@@ -234,6 +234,8 @@ function onEvent(e) {
       if (!window.__wosCover) idleTimer = setTimeout(() => { if (root && root.dataset.mood !== 'think') say(`${d.icon} ${d.line}`, { mood: 'happy', stay: 9000 }); }, 3200);
       else window.addEventListener('wos', function once(e) { if (e.detail?.type === 'cover:closed') { window.removeEventListener('wos', once); setTimeout(() => say(`${d.icon} ${d.line}`, { mood: 'happy', stay: 9000 }), 3200); } });
       break;
+    case 'trip:start': say('我在看那邊的天氣預報，幫你挑最少件數又能每天換造型的衣服…', { mood: 'think', stay: 0 }); break;
+    case 'trip:done': say(`${d.dest} ${d.days} 天，只要帶 ${d.count} 件衣服就夠了！打包時勾一勾，就不會漏東西。`, { mood: 'happy', stay: 9000 }); break;
     case 'worn': say('記錄好了！常穿的單品我都會幫你記著。', { mood: 'happy', stay: 5000 }); break;
     case 'route':
       if (d.view === lastView) break;

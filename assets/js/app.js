@@ -2,8 +2,9 @@
 import { loadImage, toCanvas, quickCutout, aiCutout, clothesCutout, dominantColor, toDataUrl, trim as trimCanvas, cleanAlpha } from './cutout.js';
 import * as Sync from './sync.js';
 import { shouldShowCover, showCover } from './cover.js';
-import { initMascot } from './mascot.js';
-import { CITIES, getCity, setCity, loadWeather, describe as weatherText, conditionsFor } from './weather.js'; // 小助理「搭搭」；不要時刪掉這行即可
+import { initMascot } from './mascot.js'; // 小助理「搭搭」；不要時刪掉這行即可
+import { CITIES, getCity, setCity, loadWeather, loadForecast, describe as weatherText, conditionsFor } from './weather.js';
+import { TRIP_MAX_DAYS, planTrip, packingList } from '../../shared/trip-rules.mjs';
 import qrcode from '../vendor/qrcode.mjs';
 import { CATEGORIES, CAT_LABEL, buildContext, sanitizeItems, validateOutfit, repairOutfit } from '../../shared/outfit-rules.mjs';
 
@@ -151,6 +152,11 @@ async function api(body) {
 async function mockApi(body) {
   await new Promise((r) => setTimeout(r, 500));
   const items = sanitizeItems(body.items);
+  if (body.mode === 'trip') {
+    const days = planTrip(items, body.days, body.daily || []);
+    const byId = Object.fromEntries(items.map((it) => [it.id, it]));
+    return { days, packing: packingList(days, byId).map((it) => it.id), packingTip: '（模擬）下身和鞋子重複穿最省空間。', extras: ['折疊傘', '充電器', '換洗內衣'], source: 'mock', model: null };
+  }
   if (body.mode === 'revise') {
     const idx = /B/i.test(body.command) ? 1 : 0;
     const cur = body.current[idx];
@@ -672,12 +678,89 @@ function renderLooks() {
       h('div', { style: { marginLeft: 'auto', display: 'flex', gap: '6px' } }, h('button', { type: 'button', class: 'btn', 'aria-label': '上個月', onclick: () => shift(-1) }, '‹'), h('button', { type: 'button', class: 'btn', 'aria-label': '下個月', onclick: () => shift(1) }, '›'))),
     h('div', { class: 'cal-grid' }, ...'一二三四五六日'.split('').map((w) => h('span', { class: 'cal-head' }, w))),
     h('div', { class: 'cal-grid' }, ...cells));
+  view.append(tripSection());
   view.append(h('div', { class: 'looks-layout' }, cal, dayPanel()));
 
   view.append(h('section', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } },
     h('div', { class: 'section-head' }, h('h2', {}, '造型卡 ', h('span', { class: 'display muted', style: { fontSize: '16px' } }, String(db.looks.length))), h('p', { class: 'muted', style: { margin: 0, fontSize: '14px' } }, '點一張卡，再按「排進這天」')),
     db.looks.length ? h('div', { class: 'cards' }, ...db.looks.map((l, i) => lookCard(l, i))) : h('div', { class: 'placeholder' }, h('h2', {}, '還沒有造型卡'), h('p', {}, '在工作室按「存成造型卡」，就會出現在這裡。'))));
 }
+/* ---------------- 旅行打包清單 ---------------- */
+const tripUI = { busy: false, error: '', form: null };
+const WEEK = '日一二三四五六';
+const md = (iso) => `${+iso.slice(5, 7)}/${+iso.slice(8)}（${WEEK[new Date(iso + 'T00:00:00').getDay()]}）`;
+function tripForm() {
+  tripUI.form ||= { city: CITIES.find((c) => c.id === getCity() && c.lat)?.id || 'tainan', other: '', start: addDays(todayISO(), 1), days: 3, plans: '' };
+  return tripUI.form;
+}
+async function makeTrip() {
+  const f = tripForm(); tripUI.busy = true; tripUI.error = ''; renderLooks(); emit('trip:start');
+  try {
+    const dest = f.city === 'other' ? (f.other.trim() || '旅行') : CITIES.find((c) => c.id === f.city)?.name;
+    let daily = Array(f.days).fill(null);
+    try { daily = await loadForecast(f.city, f.start, f.days); } catch {}
+    const data = await api({ mode: 'trip', items: apiItems(), destination: dest, days: f.days, plans: f.plans, daily });
+    db.trip = { dest, start: f.start, plans: f.plans, daily, days: data.days, packing: data.packing, packingTip: data.packingTip, extras: data.extras, source: data.source, checked: {}, createdAt: todayISO() };
+    save(); emit('trip:done', { dest, days: f.days, count: data.packing.length });
+  } catch (e) { tripUI.error = e.message || '排行程失敗了'; emit('error', { msg: tripUI.error }); }
+  tripUI.busy = false; renderLooks();
+}
+function tripToCalendar() {
+  const t = db.trip; let n = 0;
+  t.days.forEach((d, i) => {
+    const iso = addDays(t.start, i), id = 'look-' + uid();
+    db.looks.unshift({ id, name: `${t.dest}・${d.title}`, mood: d.note, items: { ...d.items }, occasion: `旅行・${t.dest}`, createdAt: todayISO() });
+    db.calendar[iso] = { lookId: id, worn: false }; n++;
+  });
+  t.addedToCalendar = true;
+  if (save()) { toast(`已把 ${n} 天的穿搭排進日曆，也存成造型卡了`); looksUI.month = t.start.slice(0, 7); looksUI.day = t.start; renderLooks(); }
+}
+function tripSection() {
+  const f = tripForm(), t = db.trip;
+  const sel = h('select', { 'aria-label': '目的地', onchange: (e) => { f.city = e.target.value; renderLooks(); } },
+    ...CITIES.filter((c) => c.lat).map((c) => h('option', { value: c.id, selected: f.city === c.id }, c.name)), h('option', { value: 'other', selected: f.city === 'other' }, '其他地方（沒有天氣預報）'));
+  const form = h('form', { class: 'trip-form', onsubmit: (e) => { e.preventDefault(); if (!tripUI.busy) makeTrip(); } },
+    h('label', {}, '去哪裡', sel),
+    f.city === 'other' ? h('label', {}, '地點', h('input', { type: 'text', maxlength: 20, value: f.other, placeholder: '例如：京都', oninput: (e) => { f.other = e.target.value; } })) : null,
+    h('label', {}, '出發日', h('input', { type: 'date', value: f.start, min: todayISO(), onchange: (e) => { f.start = e.target.value || f.start; } })),
+    h('label', {}, '幾天', h('select', { onchange: (e) => { f.days = +e.target.value; } }, ...Array.from({ length: TRIP_MAX_DAYS }, (_, i) => h('option', { value: i + 1, selected: f.days === i + 1 }, `${i + 1} 天`)))),
+    h('label', { class: 'wide' }, '想做什麼（選填）', h('input', { type: 'text', maxlength: 60, value: f.plans, placeholder: '例如：逛老街、吃小吃、海邊散步', oninput: (e) => { f.plans = e.target.value; } })),
+    h('button', { type: 'submit', class: 'btn btn-pop', disabled: tripUI.busy }, tripUI.busy ? 'AI 打包中…' : '幫我打包 →'));
+  const box = h('section', { class: 'card trip', 'aria-label': '旅行打包清單' },
+    h('div', { class: 'trip-head' }, h('h2', {}, '✈️ 旅行打包清單'), h('p', { class: 'muted' }, '告訴我去哪裡、幾天，AI 會看天氣預報，用最少件數的衣服排好每天的穿搭。')),
+    form, tripUI.error ? h('p', { class: 'form-error', role: 'alert' }, tripUI.error) : null);
+  if (!t) return box;
+
+  const byId = (id) => itemById(id);
+  const daysEl = h('ol', { class: 'trip-days' }, ...t.days.map((d, i) => {
+    const iso = addDays(t.start, i), w = t.daily?.[i];
+    const [icon] = w ? weatherText(w.code) : ['🧳'];
+    return h('li', { class: 'trip-day' },
+      h('div', { class: 'trip-day-head' }, h('b', {}, `Day ${i + 1}`), h('span', {}, md(iso)), h('span', { class: 'muted' }, w ? `${icon} ${w.tmin}～${w.tmax}°C · 降雨 ${w.rain}%` : '沒有預報')),
+      h('p', { class: 'trip-title' }, d.title),
+      h('div', { class: 'trip-items' }, ...CATEGORIES.map((c) => byId(d.items[c])).filter(Boolean).map((it) => h('span', { class: 'trip-item', title: it.name, style: { background: thumbBg(it.colorHex, '#F2EFE8') } }, h('img', { src: it.image, alt: it.name })))),
+      d.note ? h('p', { class: 'muted trip-note' }, d.note) : null);
+  }));
+  const list = t.packing.map(byId).filter(Boolean);
+  const check = (key, label, sub) => h('label', { class: 'trip-check' + (t.checked[key] ? ' done' : '') },
+    h('input', { type: 'checkbox', checked: !!t.checked[key], onchange: (e) => { t.checked[key] = e.target.checked; save(); renderLooks(); } }), h('span', {}, label), sub ? h('small', { class: 'muted' }, sub) : null);
+  const uses = (id) => t.days.filter((d) => Object.values(d.items).includes(id)).length;
+  const done = Object.values(t.checked).filter(Boolean).length, total = list.length + t.extras.length;
+  const pack = h('div', { class: 'trip-pack' },
+    h('div', { class: 'trip-pack-head' }, h('h3', {}, `🧳 打包清單 · ${list.length} 件衣服`), h('span', { class: 'muted' }, `已打包 ${done}/${total}`)),
+    h('p', { class: 'note' }, t.packingTip),
+    ...CATEGORIES.filter((c) => list.some((it) => it.category === c)).map((c) => h('div', { class: 'trip-group' }, h('p', { class: 'kicker' }, CAT_LABEL[c]),
+      ...list.filter((it) => it.category === c).map((it) => check(it.id, it.name, `穿 ${uses(it.id)} 天`)))),
+    h('div', { class: 'trip-group' }, h('p', { class: 'kicker' }, '別忘了'), ...t.extras.map((x) => check('x:' + x, x))),
+    h('div', { class: 'trip-actions' },
+      h('button', { type: 'button', class: 'btn btn-ink', disabled: !!t.addedToCalendar, onclick: tripToCalendar }, t.addedToCalendar ? '已排進日曆 ✓' : '把每天的穿搭排進日曆'),
+      h('button', { type: 'button', class: 'btn', onclick: () => { if (confirm('要清除這次的打包清單嗎？')) { delete db.trip; save(); renderLooks(); } } }, '清除')));
+  box.append(h('div', { class: 'trip-result' },
+    h('p', { class: 'trip-summary' }, h('b', {}, `${t.dest} ${t.days.length} 天`), `　${md(t.start)} 出發${t.plans ? `　·　${t.plans}` : ''}${t.source === 'rules' ? '　·　（AI 暫時無法使用，這次用規則排）' : t.source === 'mock' ? '　·　（模擬模式）' : ''}`),
+    h('div', { class: 'trip-grid' }, daysEl, pack)));
+  return box;
+}
+
 function lookCard(look, i) {
   const art = artNode({ ...look, label: '' }, i, { stickers: false });
   const its = CATEGORIES.map((c) => itemById(look.items[c])).filter(Boolean).slice(0, 4);

@@ -2,12 +2,14 @@
 // POST /api/style
 //   mode: "generate" → 依主角單品、場合與條件，生成 A／B 兩套可比較的造型
 //   mode: "revise"   → 依一句話指令，局部修改指定方案（例如「選 B，只換上衣」）
+//   mode: "trip"     → 旅行打包：依天數、行程與每日天氣，用最少的衣服排出每天的穿搭
 // 金鑰從 Netlify 的 Keys and secrets（GROQ_API_KEY）讀取，前端永遠拿不到。
 
 import {
   CATEGORIES, CAT_LABEL, LABELS, sanitizeItems, buildContext, countCombos, missingSlots,
   toSlotMap, validatePair, repairOutfit, diversify, sameOutfit, applyRevision,
 } from '../../shared/outfit-rules.mjs';
+import { TRIP_MAX_DAYS, validateTrip, planTrip, packingList, needsOuter, isRainy } from '../../shared/trip-rules.mjs';
 import * as OpenCCModule from 'opencc-js';
 
 // ---------- 繁體中文（台灣用語）保險：AI 偶爾會冒出簡體字或中國用語，一律轉成台灣繁體 ----------
@@ -195,7 +197,11 @@ function readRequest(body) {
   const fill = (Array.isArray(body.fill) ? body.fill : []).filter((c) => CATEGORIES.includes(c));
   const conditions = (Array.isArray(body.conditions) ? body.conditions : []).map((s) => String(s).slice(0, 40)).slice(0, 10);
   return {
-    mode: body.mode === 'revise' ? 'revise' : 'generate',
+    mode: ['revise', 'trip'].includes(body.mode) ? body.mode : 'generate',
+    destination: String(body.destination || '').slice(0, 30),
+    days: Math.max(1, Math.min(TRIP_MAX_DAYS, Math.round(Number(body.days) || 3))),
+    plans: String(body.plans || '').slice(0, 120),
+    daily: (Array.isArray(body.daily) ? body.daily : []).slice(0, TRIP_MAX_DAYS).map((w) => (w && Number.isFinite(+w.tmax) ? { date: String(w.date || '').slice(0, 10), tmax: +w.tmax, tmin: +w.tmin, rain: +w.rain || 0 } : null)),
     items,
     heroId: typeof body.heroId === 'string' ? body.heroId : null,
     fill,
@@ -330,7 +336,7 @@ export default async (request) => {
   }
   try {
     const req = readRequest(body);
-    const result = req.mode === 'revise' ? await revise(req) : await generate(req);
+    const result = req.mode === 'revise' ? await revise(req) : req.mode === 'trip' ? await trip(req) : await generate(req);
     return json(result, 200);
   } catch (e) {
     return json({ error: e.message || 'AI 服務暫時無法使用' }, e.status || 500);
@@ -344,5 +350,71 @@ function json(data, status) {
   });
 }
 
+// ---------- 旅行打包 ----------
+const TRIP_SCHEMA = {
+  type: 'object',
+  properties: {
+    days: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, items: { type: 'array', items: ITEM_REF }, note: { type: 'string' } }, required: ['title', 'items', 'note'], additionalProperties: false } },
+    packingTip: { type: 'string' },
+    extras: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['days', 'packingTip', 'extras'],
+  additionalProperties: false,
+};
+
+function tripPrompt(req, owned) {
+  const weatherLines = req.daily.map((w, i) => (w ? `第 ${i + 1} 天（${w.date}）：${w.tmin}～${w.tmax}°C，降雨機率 ${w.rain}%${needsOuter(w) ? '，需要外套' : ''}` : `第 ${i + 1} 天：天氣未知`)).join('\n');
+  return `目的地：${req.destination || '未指定'}，共 ${req.days} 天。
+行程：${req.plans || '一般觀光、散步'}
+每日天氣：
+${weatherLines || '天氣未知'}
+
+衣櫃（只能用這些，都是已經擁有的）：
+${owned.map(itemLine).join('\n')}
+
+請排出每一天的穿搭，規則：
+1. 每天都要有上衣、下身、鞋子；需要外套的日子要加外套；配件可有可無。
+2. 目標是「帶最少件數的衣服」：下身與鞋子盡量重複使用，總件數最好不超過 ${req.days + 3} 件。
+3. 每天的組合要有變化，不要兩天完全一樣（天數大於可用組合時例外）。
+4. 依天氣與行程挑選：會下雨避開淺色布鞋，要走很多路優先好走的鞋，熱的日子避開保暖 3 分。
+5. title 是這天的小標題（10 字內，例如「老街散步日」），note 是一句穿搭提醒（30 字內）。
+6. packingTip 是一句打包建議（40 字內）；extras 是 2～5 個衣服以外要記得帶的東西（例如雨傘、防曬乳），每個 8 字內。`;
+}
+
+async function trip(req) {
+  const owned = req.items.filter((it) => !it.wishlist);
+  const byId = Object.fromEntries(owned.map((it) => [it.id, it]));
+  for (const c of ['top', 'bottoms', 'shoes']) if (!owned.some((it) => it.category === c)) throw httpError(422, `衣櫃裡還沒有${CAT_LABEL[c]}，沒辦法排旅行穿搭。`);
+  const hasOuter = owned.some((it) => it.category === 'outerwear');
+  const toDays = (json) => (json?.days || []).map((d) => ({ title: toTW(String(d.title || '').slice(0, 20)), note: toTW(String(d.note || '').slice(0, 60)), items: Object.fromEntries((d.items || []).map((x) => [x.category, x.id])) }));
+  const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: tripPrompt(req, owned) }];
+  let days, json, model = null, source = 'ai';
+  try {
+    ({ json, model } = await callGroq(messages, 'trip_plan', TRIP_SCHEMA));
+    days = toDays(json);
+    let errors = validateTrip(days, { byId, count: req.days, daily: req.daily, hasOuter });
+    if (errors.length) {
+      messages.push({ role: 'assistant', content: JSON.stringify(json) }, { role: 'user', content: `有這些問題，請修正後重新輸出完整 JSON：\n${errors.join('\n')}` });
+      ({ json, model } = await callGroq(messages, 'trip_plan', TRIP_SCHEMA));
+      days = toDays(json);
+      errors = validateTrip(days, { byId, count: req.days, daily: req.daily, hasOuter });
+      if (errors.length) throw httpError(422, errors.join('；'));
+    }
+  } catch (e) {
+    if (e.status === 503 || e.status === 502 && /金鑰|KEY/.test(e.message)) throw e;
+    days = planTrip(owned, req.days, req.daily); json = null; source = 'rules'; // AI 失敗就用規則排
+  }
+  const list = packingList(days, byId);
+  const rainy = req.daily.some(isRainy);
+  const extras = (json?.extras || []).map((x) => toTW(String(x).slice(0, 12))).filter(Boolean).slice(0, 5);
+  return {
+    days,
+    packing: list.map((it) => it.id),
+    packingTip: json?.packingTip ? toTW(String(json.packingTip).slice(0, 80)) : `${list.length} 件衣服就能搭出 ${req.days} 天，下身和鞋子重複穿最省空間。`,
+    extras: extras.length ? extras : [rainy ? '折疊傘' : '防曬乳', '充電器', '換洗內衣'],
+    model, source,
+  };
+}
+
 // 測試用
-export const _internal = { readRequest, generate, revise, GENERATE_SCHEMA, REVISE_SCHEMA };
+export const _internal = { readRequest, generate, revise, trip, GENERATE_SCHEMA, REVISE_SCHEMA, TRIP_SCHEMA };

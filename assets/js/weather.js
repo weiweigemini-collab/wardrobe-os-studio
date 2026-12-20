@@ -70,3 +70,19 @@ export function conditionsFor(w) {
   if (w.tmin <= 16) out.push(`天氣偏冷（最低 ${w.tmin}°C）`);
   return out;
 }
+
+/** 旅行用：某城市從 start（YYYY-MM-DD）起 days 天的預報；超過 16 天後的日子沒有預報，回傳 null */
+export async function loadForecast(cityId, start, days) {
+  const c = CITIES.find((x) => x.id === cityId && x.lat);
+  if (!c) return Array(days).fill(null);
+  const startD = new Date(start + 'T00:00:00'), lastAllowed = new Date(); lastAllowed.setDate(lastAllowed.getDate() + 15);
+  if (startD > lastAllowed) return Array(days).fill(null);
+  const end = new Date(startD); end.setDate(end.getDate() + days - 1);
+  const endISO = (end > lastAllowed ? lastAllowed : end).toLocaleDateString('sv-SE');
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=auto&start_date=${start}&end_date=${endISO}`;
+  const get = async (u, ms) => { const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms); try { const r = await fetch(u, { signal: ctl.signal }); if (!r.ok) throw new Error(); return await r.json(); } finally { clearTimeout(t); } };
+  let j;
+  try { j = await get(url, 5000); } catch { j = await get(`/api/weather?lat=${c.lat}&lon=${c.lon}&start=${start}&end=${endISO}`, 9000); }
+  const d = j.daily;
+  return Array.from({ length: days }, (_, i) => (d.time[i] ? { date: d.time[i], tmax: Math.round(d.temperature_2m_max[i]), tmin: Math.round(d.temperature_2m_min[i]), rain: d.precipitation_probability_max[i] ?? 0, code: d.weather_code[i] } : null));
+}

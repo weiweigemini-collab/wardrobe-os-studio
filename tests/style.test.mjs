@@ -126,3 +126,31 @@ console.log('\n全部通過');
   if (r[0] !== '酒紅皮革外套負責保暖，待在冷氣房也不怕冷。' || r[1] !== '酒紅色呼應主角' || !r[2].includes('換雙好走的鞋')) throw new Error('理由檢查失敗：' + JSON.stringify(r));
   console.log('理由矛盾檢查通過');
 }
+
+// 旅行打包
+process.env.GROQ_API_KEY = 'test-key';
+{
+  const daily = [{ date: '2026-12-22', tmax: 20, tmin: 14, rain: 70 }, { date: '2026-12-23', tmax: 24, tmin: 17, rain: 10 }, { date: '2026-12-24', tmax: 25, tmin: 19, rain: 0 }];
+  const tripBase = { mode: 'trip', items: wardrobe, destination: '台南', days: 3, plans: '逛老街', daily };
+  const day = (title, list) => ({ title, note: '提醒', items: list });
+  const goodTrip = { days: [
+    day('老街雨天', [it('outerwear', 'o1'), it('top', 't1'), it('bottoms', 'b1'), it('shoes', 's3')]),
+    day('古蹟散步', [it('outerwear', 'o1'), it('top', 't2'), it('bottoms', 'b1'), it('shoes', 's2')]),
+    day('小吃巡禮', [it('top', 't4'), it('bottoms', 'b2'), it('shoes', 's2')]) ], packingTip: '下身重複穿', extras: ['雨傘', '充電器'] };
+  queue = [goodTrip]; calls = [];
+  let r = await post(tripBase);
+  assert.equal(r.status, 200); assert.equal(r.data.days.length, 3); assert.equal(r.data.source, 'ai');
+  assert.ok(!calls[0].messages[1].content.includes('w1'), '旅行不帶願望清單');
+  assert.deepEqual(r.data.packing.length, 8);
+  console.log('✓ 旅行打包：AI 排法');
+
+  // 第一次少了鞋子、用了願望清單 → 重試；第二次還是錯 → 改用規則排
+  const badTrip = structuredClone(goodTrip); badTrip.days[0].items = [it('top', 't1'), it('bottoms', 'w1')];
+  queue = [badTrip, badTrip]; calls = [];
+  r = await post(tripBase);
+  assert.equal(r.status, 200); assert.equal(calls.length, 2); assert.equal(r.data.source, 'rules');
+  assert.match(calls[1].messages.at(-1).content, /還沒買|少了/);
+  for (const d of r.data.days) for (const c of ['top', 'bottoms', 'shoes']) assert.ok(d.items[c], '規則排法每天都有上衣、下身、鞋子');
+  assert.ok(r.data.days[0].items.outerwear, '下雨天要外套');
+  console.log('✓ 旅行打包：AI 出錯 → 規則備援');
+}
