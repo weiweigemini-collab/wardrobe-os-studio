@@ -5,6 +5,7 @@ import { shouldShowCover, showCover } from './cover.js';
 import { initMascot } from './mascot.js'; // 小助理「搭搭」；不要時刪掉這行即可
 import { CITIES, getCity, setCity, loadWeather, loadForecast, describe as weatherText, conditionsFor } from './weather.js';
 import { TRIP_MAX_DAYS, planTrip, packingList } from '../../shared/trip-rules.mjs';
+import { resolveCardColors, sanitizeVisual, pairVisuals } from './palettes.js';
 import qrcode from '../vendor/qrcode.mjs';
 import { CATEGORIES, CAT_LABEL, buildContext, sanitizeItems, validateOutfit, repairOutfit } from '../../shared/outfit-rules.mjs';
 
@@ -168,8 +169,8 @@ async function mockApi(body) {
   const pick = (k) => repairOutfit({ items: Object.fromEntries(ctx.slots.map((c) => [c, ctx.candidates[c].filter((x) => !x.wishlist)[k] ?.id || ctx.candidates[c][0]?.id])) }, ctx).items;
   return {
     outfits: [
-      { label: 'A', name: '俐落看展', mood: '低彩度襯托主角', items: pick(0), reasons: ['（模擬）素面單品讓主角成為焦點', '（模擬）直筒版型好走', '（模擬）兩層穿搭應付冷氣'] },
-      { label: 'B', name: '復古賽車', mood: '條紋與喇叭褲的速度感', items: pick(1), reasons: ['（模擬）圖案增加活潑感', '（模擬）喇叭褲拉長比例', '（模擬）皮革質感互相呼應'] },
+      { label: 'A', name: '俐落看展', mood: '低彩度襯托主角', visual: { pattern: 'pat-frame', palette: 'gallery_minimal', blend_outfit_color: false }, items: pick(0), reasons: ['（模擬）素面單品讓主角成為焦點', '（模擬）直筒版型好走', '（模擬）兩層穿搭應付冷氣'] },
+      { label: 'B', name: '復古賽車', mood: '條紋與喇叭褲的速度感', visual: { pattern: 'pat-racing', palette: 'ultra_street', blend_outfit_color: true }, items: pick(1), reasons: ['（模擬）圖案增加活潑感', '（模擬）喇叭褲拉長比例', '（模擬）皮革質感互相呼應'] },
     ],
     difference: '（模擬）A 走素面直筒，B 用圖案和喇叭版型。', limitation: null, purchaseAdvice: ctx.requireWish || ctx.hero?.wishlist ? '（模擬）能和衣櫃裡 3 件現有單品搭配，補足了淺色下身，值得考慮。' : null, meta: { model: 'mock' },
   };
@@ -260,10 +261,9 @@ function renderStage() {
     return;
   }
   const [a, b] = studio.outfits;
-  const ab = (o) => ({ title: o.name, subtitle: o.mood });
-  const [themeA, themeB] = b ? getABThemes(ab(a), ab(b), studio.occasion) : [getLookCardTheme(a.name, a.mood, studio.occasion)];
-  stage.append(poster(a, 0, themeA));
-  if (b) stage.append(h('div', { class: 'vs' }, h('span', { class: 'vs-badge' }, 'VS')), poster(b, 1, themeB));
+  const vA = visualOf(a), vB = b ? pairVisuals(vA, visualOf(b)) : null; // A/B 不撞紋理、色票拉開對比
+  stage.append(poster(a, 0, vA));
+  if (b) stage.append(h('div', { class: 'vs' }, h('span', { class: 'vs-badge' }, 'VS')), poster(b, 1, vB));
   if (studio.difference) stage.append(h('p', { class: 'difference' }, '差異：', studio.difference));
   if (studio.advice) stage.append(h('div', { class: 'advice' }, h('span', { class: 'advice-tag' }, '要不要買？'), h('p', {}, studio.advice)));
 }
@@ -272,43 +272,18 @@ function posterShell(label, loading) {
   return h('article', { class: 'card poster' + (loading ? ' loading' : '') }, h('div', { class: 'art' }), h('div', { class: 'poster-body' }, h('p', { class: 'muted', style: { margin: 0 } }, `方案 ${label}`)));
 }
 
-/** 用一段文字比對造型卡背景主題（樣式在 look-card-themes.css），比不到回傳 null */
-function matchThemeByText(text = '') {
-  if (/賽車|競速|F1|賽道/i.test(text)) return 'theme-racing';
-  if (/街潮|街頭|潮流|暗紫|暗黑|酷帥|工裝|滑板|嘻哈|龐克/i.test(text)) return 'theme-street';
-  if (/酷色|藝術|潑墨|撞色|前衛|畫廊/i.test(text)) return 'theme-art-pop';
-  if (/暖|棕|咖|大地|戶外|露營|秋冬|美拉德|焦糖|探索|奶油/i.test(text)) return 'theme-warm-explore';
-  if (/聖誕|跨年|約會|派對|微醺|浪漫|晚宴/i.test(text)) return 'theme-festive';
-  if (/科技|Y2K|未來|機能|賽博/i.test(text)) return 'theme-tech-y2k';
-  if (/看展|俐落|極簡|通勤|正式|都會|美術館/i.test(text)) return 'theme-gallery';
-  if (/丹寧|日常|休閒|聚餐|輕鬆|校園/i.test(text)) return 'theme-casual';
-  return null;
+/** 這套的海報背景：AI 給的 visual 優先；舊資料沒有就依名稱、副標題、場合對應 */
+function visualOf(outfit) {
+  return sanitizeVisual(outfit.visual, outfit.name, outfit.mood, outfit.occasion ?? (outfit.label ? studio.occasion : ''));
 }
-/** 單張造型卡／單套穿搭判斷（順序：標題 → 副標題 → 場合） */
-function getLookCardTheme(title = '', subtitle = '', occasion = '') {
-  return matchThemeByText(title) || matchThemeByText(subtitle) || matchThemeByText(occasion) || 'theme-casual';
-}
-/** A/B 比較專用：兩套判定成同一個主題時，自動幫 B 換一個對比主題 */
-function getABThemes(outfitA, outfitB, occasion = '') {
-  const themeA = getLookCardTheme(outfitA.title, outfitA.subtitle, occasion);
-  let themeB = getLookCardTheme(outfitB.title, outfitB.subtitle, occasion);
-  if (themeA === themeB) {
-    const fallbackOrder = ['theme-street', 'theme-gallery', 'theme-warm-explore', 'theme-art-pop', 'theme-casual'];
-    themeB = fallbackOrder.find((t) => t !== themeA) || 'theme-gallery';
-  }
-  return [themeA, themeB];
-}
-const DYNAMIC_THEMES = ['theme-art-pop', 'theme-street']; // 這兩種會帶入這套色卡的前兩個主色
 
-function artNode(outfit, variant, { stickers = true, interactive = true, theme: forced } = {}) {
-  // 背景用語意主題（標題 → 副標題 → 場合）；A/B 海報由 getABThemes 先決定好再傳進來
-  const theme = forced || getLookCardTheme(outfit.name, outfit.mood, outfit.occasion ?? (outfit.label ? studio.occasion : ''));
-  const art = h('div', { class: `art look-card-bg ${theme}` + (outfit.items.outerwear ? '' : ' no-outer') });
-  if (DYNAMIC_THEMES.includes(theme)) { // 潑墨撞色、街頭色帶用這套的前兩個主色
-    const [c1, c2] = paletteOf(outfit);
-    if (c1) art.style.setProperty('--card-c1', c1.hex);
-    if (c2) art.style.setProperty('--card-c2', c2.hex);
-  }
+function artNode(outfit, variant, { stickers = true, interactive = true, visual: forced } = {}) {
+  // 生成式視覺：紋理（pattern class）× 色票（CSS 變數），兩者解耦
+  const v = forced || visualOf(outfit);
+  const art = h('div', { class: `art look-card-bg ${v.pattern}` + (outfit.items.outerwear ? '' : ' no-outer') });
+  const primary = paletteOf(outfit).find((p) => !['黑', '白', '灰'].includes(p.name))?.hex || paletteOf(outfit)[0]?.hex;
+  for (const [k, val] of Object.entries(resolveCardColors(v.palette, primary, v.blend_outfit_color))) art.style.setProperty(k, val);
+  art.dataset.palette = v.palette;
   if (!stickers) return art;
   for (const c of CATEGORIES) {
     const it = itemById(outfit.items[c]); if (!it) continue;
@@ -325,9 +300,9 @@ function artNode(outfit, variant, { stickers = true, interactive = true, theme: 
   return art;
 }
 
-function poster(outfit, variant, theme) {
+function poster(outfit, variant, visual) {
   const pal = paletteOf(outfit);
-  const art = artNode(outfit, variant, { theme });
+  const art = artNode(outfit, variant, { visual });
   art.append(h('div', { class: 'poster-title' }, h('span', { class: 'poster-letter' }, outfit.label), h('div', { class: 'poster-name' }, h('h2', {}, outfit.name), outfit.mood ? h('p', {}, outfit.mood) : null)));
   const body = h('div', { class: 'poster-body' },
     h('div', {}, h('p', { class: 'kicker', style: { marginBottom: '8px' } }, 'CHROMATIC ', h('span', { style: { fontFamily: 'inherit', letterSpacing: 0, fontWeight: 400 } }, '· 這套的主要配色')),
@@ -342,7 +317,8 @@ function poster(outfit, variant, theme) {
 }
 
 function saveLook(outfit) {
-  db.looks.unshift({ id: 'look-' + uid(), name: outfit.name, mood: outfit.mood || studio.occasion, items: { ...outfit.items }, occasion: studio.occasion, createdAt: todayISO() });
+  const idx = studio.outfits.indexOf(outfit), visual = idx === 1 ? pairVisuals(visualOf(studio.outfits[0]), visualOf(outfit)) : visualOf(outfit);
+  db.looks.unshift({ id: 'look-' + uid(), name: outfit.name, mood: outfit.mood || studio.occasion, items: { ...outfit.items }, occasion: studio.occasion, visual, createdAt: todayISO() });
   if (save()) { toast(`已存成造型卡「${outfit.name}」，可以到「造型卡 · 日曆」排進行程`); emit('look:saved', { name: outfit.name }); }
 }
 

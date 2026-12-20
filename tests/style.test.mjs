@@ -154,3 +154,29 @@ process.env.GROQ_API_KEY = 'test-key';
   assert.ok(r.data.days[0].items.outerwear, '下雨天要外套');
   console.log('✓ 旅行打包：AI 出錯 → 規則備援');
 }
+
+// 生成式視覺：A/B 不同紋理與色票、非賽車主題禁用 pat-racing
+{
+  process.env.GROQ_API_KEY = 'test-key';
+  const v = (pattern, palette) => ({ pattern, palette, blend_outfit_color: false });
+  const g = structuredClone(good);
+  g.outfits[0].name = '暖棕漫步'; g.outfits[0].visual = v('pat-organic', 'mocha_warm');
+  g.outfits[1].name = '奶茶午後'; g.outfits[1].visual = v('pat-organic', 'peach_glow');   // 同紋理、同為淺暖 → 要被拉開
+  queue = [g]; calls = [];
+  let r = await post(base);
+  assert.equal(r.status, 200);
+  const [A, B] = r.data.outfits.map((o) => o.visual);
+  assert.notEqual(A.pattern, B.pattern, 'A/B 紋理不同');
+  assert.notEqual(A.palette, B.palette, 'A/B 色票不同');
+  assert.match(JSON.stringify(calls[0].response_format.json_schema.schema), /pat-racing/);
+  console.log('✓ 視覺：A/B 自動拉開', A, B);
+
+  const g2 = structuredClone(good);
+  g2.outfits[0].name = '俐落看展'; g2.outfits[0].visual = v('pat-racing', 'gallery_minimal'); // 不是賽車卻用賽車紋理
+  g2.outfits[1].name = '復古賽車'; g2.outfits[1].visual = v('pat-racing', 'ultra_street');
+  queue = [g2];
+  r = await post(base);
+  assert.notEqual(r.data.outfits[0].visual.pattern, 'pat-racing', '非賽車主題不准用賽車紋理');
+  assert.equal(r.data.outfits[1].visual.pattern, 'pat-racing', '賽車主題可以用');
+  console.log('✓ 視覺：pat-racing 只給賽車主題');
+}

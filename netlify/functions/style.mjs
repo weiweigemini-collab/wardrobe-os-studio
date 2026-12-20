@@ -10,6 +10,7 @@ import {
   toSlotMap, validatePair, repairOutfit, diversify, sameOutfit, applyRevision,
 } from '../../shared/outfit-rules.mjs';
 import { TRIP_MAX_DAYS, validateTrip, planTrip, packingList, needsOuter, isRainy } from '../../shared/trip-rules.mjs';
+import { PATTERNS, PALETTE_KEYS, sanitizeVisual, pairVisuals } from '../../assets/js/palettes.js';
 import * as OpenCCModule from 'opencc-js';
 
 // ---------- 繁體中文（台灣用語）保險：AI 偶爾會冒出簡體字或中國用語，一律轉成台灣繁體 ----------
@@ -48,8 +49,14 @@ const GENERATE_SCHEMA = {
           mood: { type: 'string' },
           items: { type: 'array', items: ITEM_REF },
           reasons: { type: 'array', items: { type: 'string' } },
+          visual: {
+            type: 'object',
+            properties: { pattern: { type: 'string', enum: PATTERNS }, palette: { type: 'string', enum: PALETTE_KEYS }, blend_outfit_color: { type: 'boolean' } },
+            required: ['pattern', 'palette', 'blend_outfit_color'],
+            additionalProperties: false,
+          },
         },
-        required: ['label', 'name', 'mood', 'items', 'reasons'],
+        required: ['label', 'name', 'mood', 'items', 'reasons', 'visual'],
         additionalProperties: false,
       },
     },
@@ -79,6 +86,11 @@ const SYSTEM = `你是 Wardrobe OS 的穿搭造型師，只能使用使用者衣
 所有文字一律使用「繁體中文（台灣）」與台灣慣用語，絕對不可以出現簡體字或中國用語（例如：質量→品質、面料→布料、信息→資訊）。語氣親切、具體。
 搭配理由要引用單品的顏色、圖案、版型、材質標籤，說明它如何回應場合與穿著條件。
 每點理由 40 字以內，每套給 3 點。只輸出符合 JSON schema 的內容。
+每套還要回傳海報背景 visual：
+- pattern 紋理：pat-frame（看展、正式、極簡）、pat-organic（暖色、大地、漫步）、pat-street（街潮、工裝、酷帥）、pat-splatter（藝術、撞色、前衛）、pat-twill（丹寧、休閒、學院）、pat-festive（節慶、約會、派對）、pat-grid（科技、Y2K、機能）、pat-racing（只限造型明確是賽車、競速、F1，其餘一律禁用）。
+- palette 色票：mocha_warm（暖棕，淺）、peach_glow（蜜桃，淺）、classic_denim（丹寧藍，淺冷）、gallery_minimal（美術館中性，淺）、ultra_street（暗紫，深冷）、festive_luxe（洋紅松綠，深暖）、art_pop（電光撞色，深冷）、cyber_lavender（數位薰衣草，深冷）。
+- blend_outfit_color：衣服主色很鮮明、適合當背景色塊時為 true。
+- A、B 兩套的 pattern 必須不同；palette 也必須不同，而且要拉開明暗（一淺一深）或冷暖。
 理由必須跟單品標籤一致：好走分數 1 的鞋不能說「適合久走」，保暖分數 1 的上衣不能說「保暖」。分數只供你挑選參考，理由裡不要寫出「好走三分」這類分數，改用自然的說法。`;
 
 // 把常見的穿著條件轉成明確的挑選規則，避免 AI 只是嘴上說「舒適」
@@ -249,7 +261,8 @@ async function generate(req) {
     if (outfits.length === 2 && sameOutfit(outfits[0], outfits[1], ctx)) outfits[1] = diversify(outfits[0], outfits[1], ctx);
   }
 
-  outfits = outfits.map((o) => ({ ...o, reasons: checkReasons(o.reasons, o.items, ctx.byId) }));
+  outfits = outfits.map((o) => ({ ...o, reasons: checkReasons(o.reasons, o.items, ctx.byId), visual: sanitizeVisual(o.visual, o.name, o.mood, req.occasion, ...req.conditions) }));
+  if (outfits.length === 2) outfits[1] = { ...outfits[1], visual: pairVisuals(outfits[0].visual, outfits[1].visual) }; // A/B 不撞紋理、色票拉開對比
   const single = combos <= 1 || outfits.length === 1;
   return {
     outfits: single ? outfits.slice(0, 1) : outfits,
@@ -292,6 +305,7 @@ function normalizeOutfits(json, combos) {
     mood: toTW(o?.mood || '').slice(0, 40),
     items: toSlotMap(o?.items),
     reasons: (Array.isArray(o?.reasons) ? o.reasons : []).map((s) => toTW(s).slice(0, 80)).slice(0, 3),
+    visual: o?.visual,
   }));
   while (list.length < want) list.push({ label: LABELS[list.length], name: `方案 ${LABELS[list.length]}`, mood: '', items: {}, reasons: [] });
   return list;
