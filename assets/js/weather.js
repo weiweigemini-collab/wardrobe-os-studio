@@ -34,10 +34,11 @@ export async function loadWeather(cityId = getCity()) {
   const key = `${today()}|${lat},${lon}`;
   try { const cache = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null'); if (cache?.key === key && Date.now() - cache.at < 3 * 3600_000) return { ...cache.w, city: c.name }; } catch {}
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=auto&forecast_days=1`;
-  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 8000);
-  const r = await fetch(url, { signal: ctl.signal }).finally(() => clearTimeout(t));
-  if (!r.ok) throw new Error('天氣服務暫時連不上');
-  const j = await r.json();
+  const get = async (u, ms) => { const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms); try { const r = await fetch(u, { signal: ctl.signal }); if (!r.ok) throw new Error(); return await r.json(); } finally { clearTimeout(t); } };
+  let j;
+  try { j = await get(url, 5000); }                                  // 先直接問 Open-Meteo
+  catch { try { j = await get(`/api/weather?lat=${lat}&lon=${lon}`, 9000); } // 被擋就改由我們的伺服器代查
+          catch { throw new Error('天氣服務暫時連不上'); } }
   const w = {
     tmax: Math.round(j.daily.temperature_2m_max[0]), tmin: Math.round(j.daily.temperature_2m_min[0]),
     rain: j.daily.precipitation_probability_max[0] ?? 0, code: j.daily.weather_code[0],
