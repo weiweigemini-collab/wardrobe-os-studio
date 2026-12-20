@@ -410,19 +410,36 @@ function renderCloset() {
   if (closet.cat !== 'all' && !CATEGORIES.includes(closet.cat)) closet.cat = 'all';
   const list = inTab.filter((it) => closet.cat === 'all' || it.category === closet.cat);
   if (SORTS[closet.sort]?.[1]) list.sort(SORTS[closet.sort][1]);
-  const sortSel = h('select', { class: 'sort-select', 'aria-label': '衣櫃排序', onchange: (e) => { closet.sort = e.target.value; renderCloset(); } }, ...Object.entries(SORTS).map(([k, [label]]) => h('option', { value: k, selected: k === (closet.sort || 'default') }, label)));
+  const sortSel = h('select', { class: 'sort-select', 'aria-label': '衣櫃排序', onchange: (e) => { closet.sort = e.target.value; rerenderClosetInPlace(); } }, ...Object.entries(SORTS).map(([k, [label]]) => h('option', { value: k, selected: k === (closet.sort || 'default') }, label)));
   if (!closet.picked || !list.some((it) => it.id === closet.picked)) closet.picked = list[0]?.id || null;
   const sel = itemById(closet.picked);
   const layout = h('div', { class: 'closet-layout' },
     h('section', { 'aria-label': '衣物清單' },
       h('div', { class: 'section-head' }, h('div', { role: 'tablist', style: { display: 'flex', gap: '6px' } },
-        h('button', { type: 'button', role: 'tab', class: 'chip', 'aria-selected': closet.tab === 'owned', 'aria-pressed': closet.tab === 'owned', onclick: () => { closet.tab = 'owned'; renderCloset(); } }, `我的衣櫃 ${wardrobe().filter((i) => !i.wishlist).length}`),
-        h('button', { type: 'button', role: 'tab', class: 'chip', 'aria-selected': closet.tab === 'wish', 'aria-pressed': closet.tab === 'wish', onclick: () => { closet.tab = 'wish'; renderCloset(); } }, `願望清單 ${wardrobe().filter((i) => i.wishlist).length}`)), sortSel),
+        h('button', { type: 'button', role: 'tab', class: 'chip', 'aria-selected': closet.tab === 'owned', 'aria-pressed': closet.tab === 'owned', onclick: () => { closet.tab = 'owned'; rerenderClosetInPlace(); } }, `我的衣櫃 ${wardrobe().filter((i) => !i.wishlist).length}`),
+        h('button', { type: 'button', role: 'tab', class: 'chip', 'aria-selected': closet.tab === 'wish', 'aria-pressed': closet.tab === 'wish', onclick: () => { closet.tab = 'wish'; rerenderClosetInPlace(); } }, `願望清單 ${wardrobe().filter((i) => i.wishlist).length}`)), sortSel),
       catNav(inTab),
       closet.tab === 'wish' ? h('p', { class: 'note', style: { background: 'var(--sky)' } }, '兩種試穿方式：① 點一件，按「試穿看看」，讓它當主角；② 在工作室勾選「試穿願望清單」，AI 會在兩套裡都放進至少一件還沒買的單品，並給你購買建議。') : null,
       list.length ? h('div', { class: 'rack' }, ...list.map((it) => itemTile(it, { pressed: it.id === closet.picked, onClick: () => { closet.picked = it.id; renderCloset(); } }))) : inTab.length ? h('p', { class: 'note cat-empty' }, `這一類還沒有衣服，按上面的「新增衣物」放進第一件${CAT_LABEL[closet.cat] || ''}吧！`) : emptyState(closet.tab === 'wish')),
     sel ? detailPanel(sel) : null);
   view.append(layout);
+}
+
+/** 換分類／分頁／排序時重畫衣櫃，但畫面停在原位：
+ *  重畫的瞬間頁面會變短，瀏覽器會把捲動位置往上推，所以先暫時撐住高度，畫完再回到原本的位置 */
+function rerenderClosetInPlace() {
+  const view = $('#view-closet'), old = view.querySelector('.cat-nav');
+  const anchorTop = old ? old.getBoundingClientRect().top : null, x = old?.scrollLeft || 0, y = window.scrollY;
+  view.style.minHeight = view.offsetHeight + 'px';
+  renderCloset();
+  const nav = view.querySelector('.cat-nav');
+  const keep = () => {
+    if (nav) nav.scrollLeft = x;
+    // 讓分類列停在螢幕上原本的位置（就算上方的內容高度變了也一樣）
+    if (nav && anchorTop !== null) window.scrollBy(0, nav.getBoundingClientRect().top - anchorTop); else window.scrollTo(0, y);
+  };
+  keep();
+  requestAnimationFrame(() => { view.style.minHeight = ''; keep(); });
 }
 
 /** 衣櫃分類圓鈕：每類用自己衣櫃裡最常穿的那件當圖示，按下去只顯示那一類 */
@@ -433,7 +450,7 @@ function catNav(items) {
   const nav = h('nav', { class: 'cat-nav', 'aria-label': '衣物分類' }, ...cats.map(([k, label, arr]) => {
     const it = k === 'all' ? null : cover(arr);
     const on = closet.cat === k;
-    return h('button', { type: 'button', class: 'cat-btn', 'aria-pressed': on, onclick: () => { closet.cat = k; closet.picked = null; renderCloset(); } },
+    return h('button', { type: 'button', class: 'cat-btn', 'aria-pressed': on, onclick: () => { closet.cat = k; closet.picked = null; rerenderClosetInPlace(); } },
       h('span', { class: 'cat-ring' }, h('span', { class: 'cat-pic', '--tint': it ? thumbBg(it.colorHex, TINTS[it.category]) : 'var(--paper)' },
         it ? h('img', { src: it.image, alt: '' })
           : k === 'all' && arr.length ? h('span', { class: 'cat-mosaic' }, ...CATEGORIES.slice(0, 4).map((c) => cover(arr.filter((x) => x.category === c))).filter(Boolean).map((x) => h('img', { src: x.image, alt: '' })))
