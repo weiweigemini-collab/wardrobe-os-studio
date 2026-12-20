@@ -271,7 +271,9 @@ export function checkReasons(reasons, items, byId) {
     if (walkBad) { used.add('walk'); return `${shoe.name}偏重造型，要走很久的話可以換雙好走的鞋。`; }
     return null;
   };
-  const out = (reasons || []).map(fix).filter(Boolean);
+  // 理由裡不寫分數（例如「保暖3分」「好走 2 分」），只留形容
+  const noScore = (r) => r.replace(/(好走|保暖|正式)(程度)?\s*[1-3１-３]\s*分[，,、]?\s*/g, (m, w) => (w === '好走' ? '好走，' : w === '保暖' ? '保暖，' : '正式，')).replace(/，([。！])/g, '$1').replace(/，，/g, '，');
+  const out = (reasons || []).map(noScore).map(fix).filter(Boolean);
   return out.length ? out : reasons || [];
 }
 
