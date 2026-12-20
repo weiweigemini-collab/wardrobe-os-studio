@@ -303,11 +303,23 @@ async function generate(req) {
   const single = combos <= 1 || outfits.length === 1;
   return {
     outfits: single ? outfits.slice(0, 1) : outfits,
-    difference: single ? '' : toTW(json.difference || ''),
+    difference: single ? '' : fixDifference(toTW(json.difference || ''), outfits, ctx.byId),
     limitation: single ? toTW(json.limitation || '衣櫃目前只能組出這一套符合條件的搭配。') : null,
     purchaseAdvice: outfits.some((o) => Object.values(o.items).some((id) => ctx.byId[id]?.wishlist)) ? toTW(json.purchaseAdvice || '').slice(0, 200) || null : null,
     meta: { model, combos, retried, repaired, fallback: lastFallback },
   };
+}
+
+// 差異說明若提到兩套都沒穿的單品，就改用兩套實際不同的單品重寫
+function fixDifference(text, outfits, byId) {
+  if (outfits.length < 2) return text;
+  const [a, b] = outfits.map((o) => o.items);
+  const used = new Set([...Object.values(a), ...Object.values(b)]);
+  const bad = Object.values(byId).some((it) => it && !used.has(it.id) && String(it.name).length >= 4 && text.replace(/\s+/g, '').includes(String(it.name).replace(/\s+/g, '').slice(0, 4)));
+  if (text && !bad) return text;
+  const diff = Object.keys({ ...a, ...b }).filter((k) => a[k] !== b[k]);
+  const names = (m) => diff.map((k) => byId[m[k]]?.name).filter(Boolean).join('配');
+  return diff.length ? `A 用${names(a)}，B 換成${names(b)}，整體感覺不一樣。` : text;
 }
 
 // 檢查理由有沒有跟標籤矛盾（例如「輕薄透氣，冷氣房不會冷」、拿好走 1 分的鞋說適合久走），有就換成依資料寫的句子
@@ -329,7 +341,28 @@ export function checkReasons(reasons, items, byId) {
   };
   // 理由裡不寫分數（例如「保暖3分」「好走 2 分」），只留形容
   const noScore = (r) => r.replace(/(好走|保暖|正式)(程度)?\s*[1-3１-３一二三]\s*分[，,、]?\s*/g, (m, w) => (w === '好走' ? '好走，' : w === '保暖' ? '保暖，' : '正式，')).replace(/，([。！])/g, '$1').replace(/，，/g, '，');
-  const out = (reasons || []).map(noScore).map(fix).filter(Boolean);
+  // 理由提到「這套沒有穿」的衣櫃單品（AI 寫錯或規則修補換過單品）→ 拿掉，改用這套實際的單品補句
+  const inIds = new Set(list.map((it) => it.id));
+  const pats = (it) => {
+    const n = String(it.name || '').replace(/\s+/g, '');
+    const out = [n];
+    if (n.length >= 4) { out.push(n.slice(0, 4)); out.push(new RegExp(`${n[0]}色?.{0,4}${n.slice(-2)}`)); }
+    return out;
+  };
+  const hits = (r, it) => pats(it).some((p) => (p instanceof RegExp ? p.test(r.replace(/\s+/g, '')) : r.replace(/\s+/g, '').includes(p)));
+  const others = Object.values(byId || {}).filter((it) => it && !inIds.has(it.id));
+  // 同一段文字也可能其實在講這套裡的單品（例如兩件都叫「黑色…」）→ 只有這套沒有任何單品對得上時才算寫錯
+  const wrongItem = (r) => others.some((o) => hits(r, o) && !list.some((it) => hits(r, it) && String(it.name).replace(/\s+/g, '').startsWith(pats(o)[1] || pats(o)[0])));
+  let out = (reasons || []).map(noScore).filter((r) => !wrongItem(r)).map(fix).filter(Boolean);
+  if (out.length < Math.min(3, (reasons || []).length)) {
+    const said = (it) => out.some((r) => hits(r, it));
+    const line = (it) => it.category === 'outerwear' ? `${it.name}當主角，撐起整體造型。`
+      : it.category === 'top' ? `${it.name}當內搭，跟外套顏色好搭。`
+      : it.category === 'bottoms' ? `${it.name}好穿好動，平衡上半身的份量。`
+      : it.category === 'shoes' ? ((it.walk || 0) >= 2 ? `${it.name}好走，逛一整天也不累。` : `${it.name}讓整體更有型。`)
+      : `${it.name}點綴細節，讓整套更完整。`;
+    for (const it of list) { if (out.length >= 3) break; if (!said(it)) out.push(line(it)); }
+  }
   return out.length ? out : reasons || [];
 }
 
