@@ -236,7 +236,10 @@ async function generate() {
     studio.outfits = data.outfits; studio.difference = data.difference; studio.limitation = data.limitation; studio.advice = data.purchaseAdvice || null;
     studio.selected = null; studio.locks = { A: new Set(), B: new Set() }; studio.demo = MOCK;
     $('#engine').textContent = `AI 引擎：Groq · ${data.meta?.model || ''}${MOCK ? '（模擬模式）' : ''}`;
-    $('#engine').title = data.meta?.fallback ? `主模型暫時不可用，改用備援模型：${data.meta.fallback}` : '';
+    if (data.meta?.fallback) { // 主模型失敗時，標出原因（429＝今日額度滿、逾時＝回應太慢）
+      const why = /429/.test(data.meta.fallback) ? '主模型今日用量已滿' : /逾時|504/.test(data.meta.fallback) ? '主模型回應逾時' : '主模型暫時無法使用';
+      $('#engine').textContent += `（${why}，已自動改用備援）`; $('#engine').title = data.meta.fallback;
+    } else $('#engine').title = '';
     $('#reply').hidden = true;
     emit('generate:done', { names: studio.outfits.map((o) => o.name), advice: !!studio.advice });
   } catch (e) {
