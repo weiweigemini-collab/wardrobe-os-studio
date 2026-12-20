@@ -448,3 +448,10 @@ select option:checked{color:#1D1A26;font-weight:800;background:#FFE3EE}
 .look-picker{display:flex;flex-direction:column;gap:10px}
 .picker-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(190px,220px);gap:14px;overflow-x:auto;padding:4px 4px 12px;scroll-snap-type:x proximity}
 .picker-strip>*{scroll-snap-align:start}
+
+/* 主要動作按鈕：跟 Logo 同色調，粉紅漸層到粉藍 */
+:root{--logo-grad:linear-gradient(120deg,#FE427C 0%,#E466A3 38%,#B78AC9 68%,#A6B2ED 100%)}
+.btn-grad{background:var(--logo-grad);color:var(--ink);transition:filter .2s,transform .1s}
+.btn-grad:hover{filter:saturate(1.15) brightness(1.04)}
+.go.btn-grad[aria-busy="true"]{background:var(--yellow)}
+.command .btn-grad{color:var(--ink)}
