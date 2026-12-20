@@ -1,0 +1,38 @@
+@tailwind utilities;
+
+/* ===== 封面專用（cv- 開頭） ===== */
+.cv{-webkit-font-smoothing:antialiased;will-change:opacity,transform}
+.cv-lock,.cv-lock body{overflow:hidden}
+
+/* 中央安全區：柔和的背景保護（往外漸淡）＋紙張顆粒，確保字和按鈕清楚 */
+.cv-safe{isolation:isolate}
+.cv-safe::before,.cv-safe::after{content:"";position:absolute;inset:-22% -18%;z-index:-1;pointer-events:none;border-radius:50%}
+.cv-safe::before{background:radial-gradient(closest-side,var(--protect) 62%,transparent 100%);filter:blur(2px)}
+.cv-safe::after{background:url('../grain.png');opacity:.55;mix-blend-mode:multiply;
+  -webkit-mask-image:radial-gradient(closest-side,#000 55%,transparent 100%);mask-image:radial-gradient(closest-side,#000 55%,transparent 100%)}
+@media (min-width:640px){.cv-safe::before,.cv-safe::after{inset:-26% -22%}}
+
+/* 撕紙感白色底襯 */
+.cv-torn{clip-path:polygon(0 10%,5% 0,19% 7%,33% 1%,50% 6%,66% 0,82% 7%,100% 2%,98% 50%,100% 92%,90% 100%,74% 93%,57% 100%,40% 94%,22% 100%,7% 93%,0 98%,2% 52%)}
+
+.cv-enter:focus-visible,.cv-dice:focus-visible{outline:3px solid #2ED8C3;outline-offset:4px}
+
+/* 進場：依序淡入上浮；離場：整頁淡出上滑 */
+@media (prefers-reduced-motion:no-preference){
+  .cv .cv-bg{transform:scale(1.06);transition:transform 1.6s cubic-bezier(.2,.7,.2,1)}
+  .cv.cv-shown .cv-bg{transform:scale(1)}
+  .cv [class*="cv-in-"]{opacity:0;translate:0 16px}
+  .cv.cv-shown [class*="cv-in-"]{opacity:1;translate:0 0;transition:opacity .5s ease,translate .7s cubic-bezier(.2,1.3,.4,1)}
+  .cv.cv-shown .cv-in-1{transition-delay:.08s}
+  .cv.cv-shown .cv-in-2{transition-delay:.18s}
+  .cv.cv-shown .cv-in-3{transition-delay:.28s}
+  .cv.cv-shown .cv-in-4{transition-delay:.38s}
+  .cv.cv-leave{opacity:0;transform:translateY(-8%);transition:opacity .6s ease,transform .65s cubic-bezier(.6,0,.3,1)}
+}
+@media (prefers-reduced-motion:reduce){.cv.cv-leave{opacity:0}}
+
+/* 背景：手機用直式圖、桌機用橫式圖；圖檔不存在時退回 bg-N.jpg */
+.cv-bg{background-image:var(--bg-m),var(--bg-f)}
+@media (min-width:768px){.cv-bg{background-image:var(--bg-d),var(--bg-f)}}
+.cv-logo{transition:transform .25s cubic-bezier(.2,1.4,.4,1)}
+.cv-logo:hover{transform:scale(1.06) rotate(-2deg)}

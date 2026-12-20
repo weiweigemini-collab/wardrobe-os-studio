@@ -1,0 +1,10 @@
+# Wardrobe OS — Netlify 設定
+# 靜態網站：直接發佈 repo 根目錄；後端：netlify/functions
+[build]
+  publish = "."
+  functions = "netlify/functions"
+
+[functions]
+  node_bundler = "esbuild"
+
+# 金鑰只放在 Netlify 的 Keys and secrets（GROQ_API_KEY），絕不寫進程式碼。
