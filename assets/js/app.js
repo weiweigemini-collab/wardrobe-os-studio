@@ -260,8 +260,10 @@ function renderStage() {
     return;
   }
   const [a, b] = studio.outfits;
-  stage.append(poster(a, 0));
-  if (b) stage.append(h('div', { class: 'vs' }, h('span', { class: 'vs-badge' }, 'VS')), poster(b, 1));
+  const ab = (o) => ({ title: o.name, subtitle: o.mood });
+  const [themeA, themeB] = b ? getABThemes(ab(a), ab(b), studio.occasion) : [getLookCardTheme(a.name, a.mood, studio.occasion)];
+  stage.append(poster(a, 0, themeA));
+  if (b) stage.append(h('div', { class: 'vs' }, h('span', { class: 'vs-badge' }, 'VS')), poster(b, 1, themeB));
   if (studio.difference) stage.append(h('p', { class: 'difference' }, '差異：', studio.difference));
   if (studio.advice) stage.append(h('div', { class: 'advice' }, h('span', { class: 'advice-tag' }, '要不要買？'), h('p', {}, studio.advice)));
 }
@@ -272,25 +274,37 @@ function posterShell(label, loading) {
 
 /** 用一段文字比對造型卡背景主題（樣式在 look-card-themes.css），比不到回傳 null */
 function matchThemeByText(text = '') {
-  if (/賽車|競速|街頭|龐克/i.test(text)) return 'theme-racing';
+  if (/賽車|競速|F1|賽道/i.test(text)) return 'theme-racing';
+  if (/街潮|街頭|潮流|暗紫|暗黑|酷帥|工裝|滑板|嘻哈|龐克/i.test(text)) return 'theme-street';
   if (/酷色|藝術|潑墨|撞色|前衛|畫廊/i.test(text)) return 'theme-art-pop';
-  if (/暖色|探索|大地|戶外|露營|秋冬|美拉德|焦糖/i.test(text)) return 'theme-warm-explore';
+  if (/暖|棕|咖|大地|戶外|露營|秋冬|美拉德|焦糖|探索|奶油/i.test(text)) return 'theme-warm-explore';
   if (/聖誕|跨年|約會|派對|微醺|浪漫|晚宴/i.test(text)) return 'theme-festive';
   if (/科技|Y2K|未來|機能|賽博/i.test(text)) return 'theme-tech-y2k';
   if (/看展|俐落|極簡|通勤|正式|都會|美術館/i.test(text)) return 'theme-gallery';
   if (/丹寧|日常|休閒|聚餐|輕鬆|校園/i.test(text)) return 'theme-casual';
   return null;
 }
-/** 造型卡背景主題：造型名稱優先，名稱比不到才看場合，都沒有就用丹寧日常 */
-function getLookCardTheme(title = '', occasion = '') {
-  return matchThemeByText(title) || matchThemeByText(occasion) || 'theme-casual';
+/** 單張造型卡／單套穿搭判斷（順序：標題 → 副標題 → 場合） */
+function getLookCardTheme(title = '', subtitle = '', occasion = '') {
+  return matchThemeByText(title) || matchThemeByText(subtitle) || matchThemeByText(occasion) || 'theme-casual';
 }
+/** A/B 比較專用：兩套判定成同一個主題時，自動幫 B 換一個對比主題 */
+function getABThemes(outfitA, outfitB, occasion = '') {
+  const themeA = getLookCardTheme(outfitA.title, outfitA.subtitle, occasion);
+  let themeB = getLookCardTheme(outfitB.title, outfitB.subtitle, occasion);
+  if (themeA === themeB) {
+    const fallbackOrder = ['theme-street', 'theme-gallery', 'theme-warm-explore', 'theme-art-pop', 'theme-casual'];
+    themeB = fallbackOrder.find((t) => t !== themeA) || 'theme-gallery';
+  }
+  return [themeA, themeB];
+}
+const DYNAMIC_THEMES = ['theme-art-pop', 'theme-street']; // 這兩種會帶入這套色卡的前兩個主色
 
-function artNode(outfit, variant, { stickers = true, interactive = true } = {}) {
-  // 背景改用語意主題（依造型名稱與場合），不再輪流套用格紋／圓點
-  const theme = getLookCardTheme(outfit.name, outfit.occasion ?? (outfit.label ? studio.occasion : '')); // 造型卡用自己存的場合；A/B 用目前選的場合
+function artNode(outfit, variant, { stickers = true, interactive = true, theme: forced } = {}) {
+  // 背景用語意主題（標題 → 副標題 → 場合）；A/B 海報由 getABThemes 先決定好再傳進來
+  const theme = forced || getLookCardTheme(outfit.name, outfit.mood, outfit.occasion ?? (outfit.label ? studio.occasion : ''));
   const art = h('div', { class: `art look-card-bg ${theme}` + (outfit.items.outerwear ? '' : ' no-outer') });
-  if (theme === 'theme-art-pop') { // 潑墨撞色用這套的前兩個主色
+  if (DYNAMIC_THEMES.includes(theme)) { // 潑墨撞色、街頭色帶用這套的前兩個主色
     const [c1, c2] = paletteOf(outfit);
     if (c1) art.style.setProperty('--card-c1', c1.hex);
     if (c2) art.style.setProperty('--card-c2', c2.hex);
@@ -311,9 +325,9 @@ function artNode(outfit, variant, { stickers = true, interactive = true } = {}) 
   return art;
 }
 
-function poster(outfit, variant) {
+function poster(outfit, variant, theme) {
   const pal = paletteOf(outfit);
-  const art = artNode(outfit, variant);
+  const art = artNode(outfit, variant, { theme });
   art.append(h('div', { class: 'poster-title' }, h('span', { class: 'poster-letter' }, outfit.label), h('div', { class: 'poster-name' }, h('h2', {}, outfit.name), outfit.mood ? h('p', {}, outfit.mood) : null)));
   const body = h('div', { class: 'poster-body' },
     h('div', {}, h('p', { class: 'kicker', style: { marginBottom: '8px' } }, 'CHROMATIC ', h('span', { style: { fontFamily: 'inherit', letterSpacing: 0, fontWeight: 400 } }, '· 這套的主要配色')),

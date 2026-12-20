@@ -1,7 +1,7 @@
 /* =====================================================================
    WARDROBE OS · 造型卡語意背景模板（look-card-themes.css）
    使用方式：在造型卡圖片區加上 .look-card-bg 以及對應的 .theme-* class
-   主題：racing／festive／casual／gallery／art-pop／warm-explore／tech-y2k
+   主題：racing／street／festive／casual／gallery／art-pop／warm-explore／tech-y2k
    （由 app.js 的 getLookCardTheme(名稱, 場合) 決定；12/20 依 Gemini 設計加入）
    ===================================================================== */
 
@@ -242,6 +242,35 @@
     linear-gradient(to right, rgba(255, 255, 255, 0.07) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(255, 255, 255, 0.07) 1px, transparent 1px);
   background-size: 100% 100%, 100% 100%, 18px 18px, 18px 18px;
+}
+
+/* ---------------------------------------------------------------------
+   9. 街頭潮流 / 暗黑酷帥（深炭灰肌理＋潮流斜條紋＋網點，不含賽車格紋）
+   --------------------------------------------------------------------- */
+.theme-street {
+  --s1: var(--card-c1, #18181F);
+  --s2: var(--card-c2, #4C1D95); /* 預設暗紫，可由衣服色卡動態覆蓋 */
+
+  background-color: #14151A;
+  background-image:
+    /* 右下角半透明網點 */
+    radial-gradient(rgba(255, 255, 255, 0.14) 1.5px, transparent 1.5px),
+    /* 俐落斜向潮流色帶（呼應衣服暗紫/深色系） */
+    linear-gradient(
+      -38deg,
+      transparent 0%,
+      transparent 56%,
+      var(--s2) 56%,
+      var(--s2) 68%,
+      #14151A 68%,
+      #14151A 71%,
+      rgba(255, 255, 255, 0.12) 71%,
+      rgba(255, 255, 255, 0.12) 73%,
+      transparent 73%
+    ),
+    /* 深色都會底層漸層 */
+    linear-gradient(145deg, #1E1F28 0%, #111217 100%);
+  background-size: 14px 14px, 100% 100%, 100% 100%;
 }
 
 /* 生成中的「AI 正在搭配…」遮罩：不要套到主題的 ::after 底部裝飾樣式 */
