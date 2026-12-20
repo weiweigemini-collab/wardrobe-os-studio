@@ -312,6 +312,9 @@ async function generate(req) {
 
 // 差異說明若提到兩套都沒穿的單品，就改用兩套實際不同的單品重寫
 function fixDifference(text, outfits, byId) {
+  try { return fixDifferenceInner(text, outfits, byId); } catch { return text; }
+}
+function fixDifferenceInner(text, outfits, byId) {
   if (outfits.length < 2) return text;
   const [a, b] = outfits.map((o) => o.items);
   const used = new Set([...Object.values(a), ...Object.values(b)]);
@@ -327,6 +330,9 @@ const WARM_CLAIM = /保暖|不會冷|不怕冷|禦寒|暖和/;
 const LIGHT_WORD = /輕薄|透氣|涼爽|清涼|薄/;
 const WALK_CLAIM = /好走|久走|走很久|走一整天|逛一整天|不累腳/;
 export function checkReasons(reasons, items, byId) {
+  try { return checkReasonsInner(reasons, items, byId); } catch { return reasons || []; } // 檢查出錯時保留原句，不讓整次搭配失敗
+}
+function checkReasonsInner(reasons, items, byId) {
   const list = Object.values(items || {}).map((id) => byId[id]).filter(Boolean);
   const warmest = list.slice().sort((a, b) => (b.warmth || 0) - (a.warmth || 0))[0];
   const shoe = list.find((it) => it.category === 'shoes');
@@ -343,10 +349,11 @@ export function checkReasons(reasons, items, byId) {
   const noScore = (r) => r.replace(/(好走|保暖|正式)(程度)?\s*[1-3１-３一二三]\s*分[，,、]?\s*/g, (m, w) => (w === '好走' ? '好走，' : w === '保暖' ? '保暖，' : '正式，')).replace(/，([。！])/g, '$1').replace(/，，/g, '，');
   // 理由提到「這套沒有穿」的衣櫃單品（AI 寫錯或規則修補換過單品）→ 拿掉，改用這套實際的單品補句
   const inIds = new Set(list.map((it) => it.id));
+  const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // 名稱可能有括號等符號
   const pats = (it) => {
     const n = String(it.name || '').replace(/\s+/g, '');
     const out = [n];
-    if (n.length >= 4) { out.push(n.slice(0, 4)); out.push(new RegExp(`${n[0]}色?.{0,4}${n.slice(-2)}`)); }
+    if (n.length >= 4) { out.push(n.slice(0, 4)); out.push(new RegExp(`${esc(n[0])}色?.{0,4}${esc(n.slice(-2))}`)); }
     return out;
   };
   const hits = (r, it) => pats(it).some((p) => (p instanceof RegExp ? p.test(r.replace(/\s+/g, '')) : r.replace(/\s+/g, '').includes(p)));

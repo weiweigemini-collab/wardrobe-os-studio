@@ -198,3 +198,12 @@ process.env.GROQ_API_KEY = 'test-key';
   assert.equal(r.data.outfits[1].visual.pattern, 'pat-racing', '賽車主題可以用');
   console.log('✓ 視覺：pat-racing 只給賽車主題');
 }
+
+// 單品名稱含括號等符號時，理由檢查不能讓整次搭配失敗（12/20 實際遇到的 bug）
+{
+  const { checkReasons } = await import('../netlify/functions/style.mjs');
+  const byId = { a: { id: 'a', name: 'AJ 11', category: 'shoes', walk: 3 }, b: { id: 'b', name: '白色上衣(Nike)', category: 'top' }, c: { id: 'c', name: '褲[限定]*+?', category: 'bottoms' } };
+  const out = checkReasons(['AJ 11 好走', '白色上衣(Nike) 清爽'], { shoes: 'a', top: 'b', bottoms: 'c' }, byId);
+  assert.ok(out.includes('白色上衣(Nike) 清爽'));
+  console.log('✓ 名稱有括號、星號等符號也能正常搭配');
+}
