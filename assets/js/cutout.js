@@ -66,6 +66,45 @@ export function quickCutout(src) {
 }
 
 /** 裁掉四周透明的部分，讓衣服填滿貼紙。 */
+/**
+ * 清掉去背殘留的雜訊（直接改傳入的畫布）：
+ * 1. 幾乎透明的像素（alpha < 48）→ 完全透明
+ * 2. 半透明又偏白、偏灰的「霧」（常見於白底照片的殘影）→ 完全透明
+ * 3. 和主體沒連在一起的小碎點（小於最大塊的 2%）→ 刪除
+ * 回傳被清掉的像素數。
+ */
+export function cleanAlpha(c) {
+  const g = c.getContext('2d'), { width: w, height: h } = c;
+  const img = g.getImageData(0, 0, w, h), d = img.data, n = w * h;
+  let removed = 0;
+  for (let i = 0; i < n; i++) {
+    const a = d[i * 4 + 3]; if (!a) continue;
+    const r = d[i * 4], gg = d[i * 4 + 1], b = d[i * 4 + 2];
+    const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+    if (a < 48 || (a < 170 && mn > 175 && mx - mn < 40)) { d[i * 4 + 3] = 0; removed++; }
+  }
+  // 找出連在一起的區塊（alpha > 0，八方向）
+  const lab = new Int32Array(n), sizes = [0], stack = new Int32Array(n);
+  let cur = 0;
+  for (let i = 0; i < n; i++) {
+    if (!d[i * 4 + 3] || lab[i]) continue;
+    cur++; let sp = 0, size = 0; stack[sp++] = i; lab[i] = cur;
+    while (sp) {
+      const p = stack[--sp]; size++;
+      const x = p % w, y = (p / w) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        const q = yy * w + xx; if (!lab[q] && d[q * 4 + 3]) { lab[q] = cur; stack[sp++] = q; }
+      }
+    }
+    sizes.push(size);
+  }
+  const biggest = Math.max(0, ...sizes);
+  if (biggest) for (let i = 0; i < n; i++) if (lab[i] && sizes[lab[i]] < biggest * 0.02) { d[i * 4 + 3] = 0; removed++; }
+  if (removed) g.putImageData(img, 0, 0);
+  return removed;
+}
+
 export function trim(c, pad = 8) {
   const g = c.getContext('2d'), { width: w, height: h } = c, d = g.getImageData(0, 0, w, h).data;
   let x0 = w, y0 = h, x1 = -1, y1 = -1;
@@ -74,6 +113,7 @@ export function trim(c, pad = 8) {
   x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
   const out = document.createElement('canvas'); out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
   out.getContext('2d').drawImage(c, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+  cleanAlpha(out);
   return out;
 }
 

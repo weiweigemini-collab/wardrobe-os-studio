@@ -1,5 +1,5 @@
 // Wardrobe OS v5 — 前端主程式
-import { loadImage, toCanvas, quickCutout, aiCutout, clothesCutout, dominantColor, toDataUrl, trim as trimCanvas } from './cutout.js';
+import { loadImage, toCanvas, quickCutout, aiCutout, clothesCutout, dominantColor, toDataUrl, trim as trimCanvas, cleanAlpha } from './cutout.js';
 import * as Sync from './sync.js';
 import { shouldShowCover, showCover } from './cover.js';
 import { initMascot } from './mascot.js'; // 小助理「搭搭」；不要時刪掉這行即可
@@ -664,6 +664,24 @@ function dayPanel() {
 }
 
 /* ---------------- 路由與啟動 ---------------- */
+/* ---------------- 舊照片的去背雜訊清理（每台裝置只跑一次） ---------------- */
+const CLEAN_KEY = 'wos.clean.v1';
+async function cleanOne(src) {
+  if (typeof src !== 'string' || !src.startsWith('data:image/')) return null;
+  const img = await loadImage(src);
+  const c = document.createElement('canvas'); c.width = img.naturalWidth || img.width; c.height = img.naturalHeight || img.height;
+  c.getContext('2d').drawImage(img, 0, 0);
+  return cleanAlpha(c) ? toDataUrl(c) : null;
+}
+async function cleanOldImages() {
+  try { if (localStorage.getItem(CLEAN_KEY)) return; } catch { return; }
+  let changed = 0;
+  for (const it of db.userItems) { try { const out = await cleanOne(it.image); if (out) { it.image = out; changed++; } } catch {} }
+  for (const e of Object.values(db.edits || {})) { try { const out = await cleanOne(e.image); if (out) { e.image = out; changed++; } } catch {} }
+  if (changed && save()) { renderRack(); if ((location.hash || '').startsWith('#closet') && !closet.draft?.image) renderCloset(); }
+  try { localStorage.setItem(CLEAN_KEY, '1'); } catch {}
+}
+
 /* ---------------- 小助理提醒（依目前資料算） ---------------- */
 function mascotTips() {
   const items = wardrobe(), tips = [];
@@ -777,6 +795,7 @@ async function start() {
   load();
   try { DEMO = (await (await fetch('data/wardrobe.json')).json()).items; } catch { DEMO = []; toast('讀不到示範衣櫃資料'); }
   seedDemo();
+  cleanOldImages(); // 一次性清掉舊照片的去背雜訊
   Sync.init({ getDb: () => db, setDb: (next) => { db = { ...db, ...next }; }, persist, onRemoteChange });
   setupSyncUI();
   initMascot({ tips: mascotTips });
