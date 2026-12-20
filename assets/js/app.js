@@ -236,6 +236,7 @@ async function generate() {
     studio.outfits = data.outfits; studio.difference = data.difference; studio.limitation = data.limitation; studio.advice = data.purchaseAdvice || null;
     studio.selected = null; studio.locks = { A: new Set(), B: new Set() }; studio.demo = MOCK;
     $('#engine').textContent = `AI 引擎：Groq · ${data.meta?.model || ''}${MOCK ? '（模擬模式）' : ''}`;
+    $('#engine').title = data.meta?.fallback ? `主模型暫時不可用，改用備援模型：${data.meta.fallback}` : '';
     $('#reply').hidden = true;
     emit('generate:done', { names: studio.outfits.map((o) => o.name), advice: !!studio.advice });
   } catch (e) {

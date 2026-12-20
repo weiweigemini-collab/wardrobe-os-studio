@@ -152,6 +152,7 @@ function revisePrompt(req, ctx) {
 }
 
 // ---------- Groq 呼叫 ----------
+let lastFallback = null; // 主模型失敗、改用備援模型的原因（除錯用，會放進 meta）
 async function callGroq(messages, schemaName, schema) {
   const key = process.env.GROQ_API_KEY;
   if (!key) throw httpError(503, '後端還沒設定 GROQ_API_KEY。請到 Netlify 的 Keys and secrets 新增後重新部署。');
@@ -178,6 +179,7 @@ async function callGroq(messages, schemaName, schema) {
         if (res.ok) {
           const data = await res.json();
           const text = data?.choices?.[0]?.message?.content || '';
+          if (model !== MODELS[0]) lastFallback = String(lastErr?.message || '').slice(0, 160);
           return { json: JSON.parse(text), model };
         }
         const errText = (await res.text()).slice(0, 300);
@@ -231,6 +233,7 @@ function readRequest(body) {
 }
 
 async function generate(req) {
+  lastFallback = null;
   const ctx = buildContext(req);
   if (!ctx.slots.length) throw httpError(400, '請選一件主角單品，或至少勾選一個要搭配的類別。');
   const missing = missingSlots(ctx);
@@ -269,7 +272,7 @@ async function generate(req) {
     difference: single ? '' : toTW(json.difference || ''),
     limitation: single ? toTW(json.limitation || '衣櫃目前只能組出這一套符合條件的搭配。') : null,
     purchaseAdvice: outfits.some((o) => Object.values(o.items).some((id) => ctx.byId[id]?.wishlist)) ? toTW(json.purchaseAdvice || '').slice(0, 200) || null : null,
-    meta: { model, combos, retried, repaired },
+    meta: { model, combos, retried, repaired, fallback: lastFallback },
   };
 }
 
