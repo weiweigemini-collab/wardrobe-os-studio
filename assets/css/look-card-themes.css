@@ -1,0 +1,150 @@
+/* =====================================================================
+   WARDROBE OS · 造型卡語意背景模板（look-card-themes.css）
+   使用方式：在造型卡圖片區加上 .look-card-bg 以及對應的 .theme-* class
+   （由 app.js 的 getLookCardTheme(名稱, 場合) 決定；12/20 依 Gemini 設計加入）
+   ===================================================================== */
+
+.look-card-bg {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* 確保單品貼紙永遠在背景紋理之上
+   （不改 position：貼紙與標題本來就是絕對定位，改成 relative 會讓版面跑掉） */
+.look-card-bg > * {
+  z-index: 2;
+}
+
+/* ---------------------------------------------------------------------
+   1. 復古賽車 / 街頭競速（專屬黑白格紋＋斜向競速條紋）
+   --------------------------------------------------------------------- */
+.theme-racing {
+  background-color: #15161E;
+  background-image:
+    repeating-linear-gradient(
+      -35deg,
+      rgba(107, 29, 44, 0.85) 0px,
+      rgba(107, 29, 44, 0.85) 22px,
+      rgba(21, 22, 30, 0.95) 22px,
+      rgba(21, 22, 30, 0.95) 44px
+    );
+}
+
+/* 底部專屬黑白方旗格紋 */
+.theme-racing::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 24px;
+  z-index: 1;
+  background-color: #F8F9FA;
+  background-image:
+    linear-gradient(45deg, #15161E 25%, transparent 25%),
+    linear-gradient(-45deg, #15161E 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #15161E 75%),
+    linear-gradient(-45deg, transparent 75%, #15161E 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  border-top: 2px solid #15161E;
+}
+
+/* ---------------------------------------------------------------------
+   2. 聖誕夜 / 節慶約會（深松綠＋酒紅斜切＋香檳金微星點）
+   --------------------------------------------------------------------- */
+.theme-festive {
+  background-color: #163A2E;
+  background-image:
+    /* 香檳金飄雪／星點 */
+    radial-gradient(circle at 20% 25%, #E5C17B 2px, transparent 2.5px),
+    radial-gradient(circle at 78% 18%, #E5C17B 1.5px, transparent 2px),
+    radial-gradient(circle at 86% 68%, #E5C17B 2px, transparent 2.5px),
+    radial-gradient(circle at 14% 78%, rgba(229, 193, 123, 0.7) 1.5px, transparent 2px),
+    radial-gradient(circle at 52% 12%, rgba(229, 193, 123, 0.8) 1.5px, transparent 2px),
+    /* 酒紅與深松綠斜切底色 */
+    linear-gradient(
+      148deg,
+      #7A1C2E 0%,
+      #7A1C2E 38%,
+      #E5C17B 38%,
+      #E5C17B 39.2%,
+      #163A2E 39.2%,
+      #163A2E 100%
+    );
+}
+
+/* ---------------------------------------------------------------------
+   3. 俐落看展 / 極簡都會（美術館建築網格＋不對稱深色幾何塊）
+   --------------------------------------------------------------------- */
+.theme-gallery {
+  background-color: #ECEEF2;
+  background-image:
+    /* 右下角俐落炭黑幾何色塊 */
+    linear-gradient(
+      -24deg,
+      #1B1D24 0%,
+      #1B1D24 34%,
+      #7A1C2E 34%,
+      #7A1C2E 35.5%,
+      transparent 35.5%
+    ),
+    /* 1px 建築方格線 */
+    linear-gradient(to right, rgba(27, 29, 36, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(27, 29, 36, 0.08) 1px, transparent 1px);
+  background-size: 100% 100%, 20px 20px, 20px 20px;
+}
+
+/* ---------------------------------------------------------------------
+   4. 丹寧日常 / 藍灰休閒（細斜紋布質感＋牛仔焦糖虛線車縫邊）
+   --------------------------------------------------------------------- */
+.theme-casual {
+  background-color: #D8E4F2;
+  background-image:
+    /* 左上角丹寧藍斜切色塊 */
+    linear-gradient(
+      135deg,
+      #3B5B8A 0%,
+      #3B5B8A 28%,
+      transparent 28%
+    ),
+    /* 45 度細斜紋（模擬斜紋布織紋） */
+    repeating-linear-gradient(
+      45deg,
+      rgba(59, 91, 138, 0.08) 0px,
+      rgba(59, 91, 138, 0.08) 2px,
+      transparent 2px,
+      transparent 6px
+    );
+}
+
+/* 底部牛仔褲焦糖色車縫線 */
+.theme-casual::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  height: 0;
+  z-index: 1;
+  border-bottom: 2px dashed #D98A3C;
+  opacity: 0.9;
+}
+
+/* ---------------------------------------------------------------------
+   5. 暖色探索 / 大地復古（有機圓弧色塊＋復古網點）
+   --------------------------------------------------------------------- */
+.theme-organic {
+  background-color: #EFE5D8;
+  background-image:
+    /* 局部復古點陣 */
+    radial-gradient(rgba(110, 85, 75, 0.22) 1.5px, transparent 1.5px),
+    /* 左上暖陶橘有機圓弧 */
+    radial-gradient(circle at 12% 10%, #C87A53 0%, #C87A53 34%, transparent 34.5%),
+    /* 右下可可棕有機圓弧 */
+    radial-gradient(circle at 92% 95%, #6E554B 0%, #6E554B 52%, transparent 52.5%);
+  background-size: 14px 14px, 100% 100%, 100% 100%;
+}
+/* 生成中的「AI 正在搭配…」遮罩：不要套到主題的 ::after 底部裝飾樣式 */
+.loading .look-card-bg::after{background:rgba(21,22,30,.55);height:auto;border:0;left:0;right:0;top:0;bottom:0;opacity:1}

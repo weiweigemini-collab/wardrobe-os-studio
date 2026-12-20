@@ -263,11 +263,24 @@ function posterShell(label, loading) {
   return h('article', { class: 'card poster' + (loading ? ' loading' : '') }, h('div', { class: 'art' }), h('div', { class: 'poster-body' }, h('p', { class: 'muted', style: { margin: 0 } }, `方案 ${label}`)));
 }
 
+/**
+ * 根據造型名稱與場合，回傳對應的造型卡背景主題 class（樣式在 look-card-themes.css）
+ * @param {string} title - 造型卡標題（例如：「聖誕夜約會」、「復古賽車」）
+ * @param {string} occasion - 場合標籤（例如：「週末看展」、「朋友聚餐」）
+ */
+function getLookCardTheme(title = '', occasion = '') {
+  const text = `${title} ${occasion}`;
+  if (/賽車|競速|街頭|龐克|運動|Y2K/i.test(text)) return 'theme-racing';
+  if (/聖誕|跨年|約會|派對|微醺|浪漫|晚宴/i.test(text)) return 'theme-festive';
+  if (/看展|俐落|極簡|通勤|正式|都會|藝文|美術館/i.test(text)) return 'theme-gallery';
+  if (/暖色|探索|大地|戶外|露營|秋冬|復古|文青|美拉德/i.test(text)) return 'theme-organic';
+  return 'theme-casual'; // 預設：丹寧、休閒、日常、聚餐等百搭風格
+}
+
 function artNode(outfit, variant, { stickers = true, interactive = true } = {}) {
-  const { base, pop, pop2, dots } = artColors(outfit, variant);
-  const art = h('div', { class: 'art' + (outfit.items.outerwear ? '' : ' no-outer'), '--base': base, '--pop': pop, '--pop2': pop2, '--dots': dots });
-  if (variant % 2 === 0) art.append(h('div', { class: 'deco deco-circle' }), h('div', { class: 'deco deco-dots' }), h('div', { class: 'deco deco-block' }));
-  else art.append(h('div', { class: 'deco deco-speed' }), h('div', { class: 'deco deco-burst' }), h('div', { class: 'deco deco-checker' }));
+  // 背景改用語意主題（依造型名稱與場合），不再輪流套用格紋／圓點
+  const theme = getLookCardTheme(outfit.name, outfit.occasion ?? (outfit.label ? studio.occasion : '')); // 造型卡用自己存的場合；A/B 用目前選的場合
+  const art = h('div', { class: `art look-card-bg ${theme}` + (outfit.items.outerwear ? '' : ' no-outer') });
   if (!stickers) return art;
   for (const c of CATEGORIES) {
     const it = itemById(outfit.items[c]); if (!it) continue;
@@ -289,7 +302,7 @@ function poster(outfit, variant) {
   const art = artNode(outfit, variant);
   art.append(h('div', { class: 'poster-title' }, h('span', { class: 'poster-letter' }, outfit.label), h('div', { class: 'poster-name' }, h('h2', {}, outfit.name), outfit.mood ? h('p', {}, outfit.mood) : null)));
   const body = h('div', { class: 'poster-body' },
-    h('div', {}, h('p', { class: 'kicker', style: { marginBottom: '8px' } }, 'CHROMATIC ', h('span', { style: { fontFamily: 'inherit', letterSpacing: 0, fontWeight: 400 } }, '· 海報背景就是用這組顏色畫的')),
+    h('div', {}, h('p', { class: 'kicker', style: { marginBottom: '8px' } }, 'CHROMATIC ', h('span', { style: { fontFamily: 'inherit', letterSpacing: 0, fontWeight: 400 } }, '· 這套的主要配色')),
       h('div', { class: 'palette', role: 'img', 'aria-label': '配色：' + pal.map((p) => p.name).join('、') }, ...pal.map((p) => h('span', { style: { flex: p.w, background: p.hex, color: fgOn(p.hex) } }, p.name)))),
     h('ul', { class: 'reasons' }, ...(outfit.reasons || []).map((r) => h('li', {}, r))),
     studio.limitation && variant === 0 ? h('p', { class: 'note' }, h('b', {}, '限制：'), studio.limitation) : null,
