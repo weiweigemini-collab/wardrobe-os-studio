@@ -239,6 +239,7 @@ async function generate() {
     if (data.meta?.fallback) { // 主模型失敗時，標出原因（429＝今日額度滿、逾時＝回應太慢）
       const why = /429/.test(data.meta.fallback) ? '主模型今日用量已滿' : /逾時|504/.test(data.meta.fallback) ? '主模型回應逾時' : '主模型暫時無法使用';
       $('#engine').textContent += `（${why}，已自動改用備援）`; $('#engine').title = data.meta.fallback;
+      if (new URLSearchParams(location.search).has('debug')) $('#engine').textContent += ' ｜ ' + data.meta.fallback;
     } else $('#engine').title = '';
     $('#reply').hidden = true;
     emit('generate:done', { names: studio.outfits.map((o) => o.name), advice: !!studio.advice });
