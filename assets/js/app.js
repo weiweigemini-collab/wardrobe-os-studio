@@ -389,7 +389,7 @@ function detailPanel(it) {
       it.wishlist ? h('p', { class: 'note' }, '還沒買的單品：按下面的按鈕，AI 會用你衣櫃裡現有的衣服搭它，並告訴你值不值得買。') :
         h('div', { class: 'stats' }, h('div', {}, h('p', {}, '穿過'), h('p', {}, `${wearCount(it.id)} 次`)), h('div', {}, h('p', {}, '上次穿'), h('p', {}, lastWorn(it.id)?.slice(5).replace('-', '/') || '—')), h('div', {}, h('p', {}, '造型卡'), h('p', {}, `${looksWith} 張`))),
       it.note ? h('p', { style: { margin: 0, fontSize: '14px', lineHeight: 1.6, whiteSpace: 'pre-wrap' } }, h('b', {}, '備註：'), it.note) : null,
-      h('p', { style: { margin: 0, fontSize: '14px', lineHeight: 1.6 } }, '好走 ', '★'.repeat(it.walk), '　保暖 ', '★'.repeat(it.warmth), '　正式 ', '★'.repeat(it.formality)),
+      h('p', { style: { margin: 0, fontSize: '14px', lineHeight: 1.6 } }, ...(it.category === 'shoes' ? ['好走 ', '★'.repeat(it.walk), '　'] : []), '保暖 ', '★'.repeat(it.warmth), '　正式 ', '★'.repeat(it.formality)),
       h('button', { type: 'button', class: 'btn btn-pop', onclick: () => { location.hash = '#studio'; setHero(it.id, { scroll: true }); } }, it.wishlist ? '試穿看看：用我的衣櫃搭它 →' : '以這件開始搭配 →'),
       h('div', { style: { display: 'flex', gap: '8px' } },
         h('button', { type: 'button', class: 'btn', style: { flex: 1 }, onclick: () => startEdit(it) }, '編輯'),
@@ -466,7 +466,7 @@ function addForm() {
         field('版型', select('fit', ['合身', '寬鬆', '寬版', '直筒', '喇叭', '短版', '—'].map((v) => [v, v]))),
         field('材質（選填）', input('material', { maxlength: 30, placeholder: '針織、丹寧…' })),
         field('季節', select('season', ['四季', '春夏', '秋冬', '春秋'].map((v) => [v, v]))),
-        field('好走程度', score('walk')), field('保暖程度', score('warmth')), field('正式程度', score('formality')),
+        d.category === 'shoes' ? field('好走程度', score('walk')) : null, field('保暖程度', score('warmth')), field('正式程度', score('formality')),  // 好走程度只對鞋子有意義
         h('label', { class: 'wide' }, '描述／備註（選填，AI 搭配時會參考）', h('textarea', { maxlength: 200, rows: 3, placeholder: '例如：布料偏薄、袖口有反摺、想搭白鞋、在網路上看到價格約 NT$1,200', oninput: (e) => { d.note = e.target.value; counter.textContent = `${e.target.value.length} / 200`; } }, d.note || ''), counter),
         h('label', { style: { flexDirection: 'row', alignItems: 'center', gap: '8px', fontWeight: 700, color: '#15111F' } }, h('input', { type: 'checkbox', checked: d.wishlist, style: { width: '20px', height: '20px' }, onchange: (e) => { d.wishlist = e.target.checked; renderCloset(); } }), '這件還沒買（放進願望清單）')),
       h('div', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap' } },

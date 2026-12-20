@@ -340,3 +340,8 @@ select option{color:#6B6478;background:#FFFFFF;font-weight:500;font-size:16px}
 select option:checked{color:#16130F;background:#FFE9A8;font-weight:800}
 select option:disabled{color:#B5AFBE}
 select optgroup{color:#16130F;background:#F4EFE6;font-weight:900;font-style:normal}
+
+/* 下拉選單的選項：一律白底深字；選中的深黑粗體，其餘灰色（原本會繼承按鈕的白字，看不見） */
+select option,select optgroup{background:#fff;color:#6B6577;font-weight:500}
+select optgroup{color:#1D1A26;font-weight:900;font-style:normal}
+select option:checked{color:#1D1A26;font-weight:800;background:#FFE3EE}
