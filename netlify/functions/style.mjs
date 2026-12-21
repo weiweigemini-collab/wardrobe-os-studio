@@ -180,7 +180,9 @@ async function callGroq(messages, schemaName, schema) {
   const key = reqCtx.userKey || process.env.GROQ_API_KEY;
   if (!key) throw httpError(503, '後端還沒設定 GROQ_API_KEY。請到 Netlify 的 Keys and secrets 新增後重新部署。');
   let lastErr;
-  for (const model of MODELS) {
+  // 測試開關（只在預覽網址有效）：把主模型換成不存在的名稱，讓 Groq 真的回錯誤，走一次實際的備援流程
+  const models = reqCtx.testFallback ? [`${MODELS[0]}-unavailable-test`, ...MODELS.slice(1)] : MODELS;
+  for (const model of models) {
     for (const withEffort of [true, false]) {
       const body = {
         model,
@@ -202,7 +204,7 @@ async function callGroq(messages, schemaName, schema) {
         if (res.ok) {
           const data = await res.json();
           const text = data?.choices?.[0]?.message?.content || '';
-          if (model !== MODELS[0]) lastFallback = String(lastErr?.message || '').slice(0, 160);
+          if (model !== models[0]) lastFallback = String(lastErr?.message || '').slice(0, 160);
           return { json: JSON.parse(text), model };
         }
         const rawErr = await res.text();
@@ -211,7 +213,7 @@ async function callGroq(messages, schemaName, schema) {
           // 模型偶爾把整包包成陣列、或少一個欄位 → 先救回來，交給後面的檢查／修正流程
           const salvaged = salvageJson(rawErr, schema);
           if (salvaged) {
-            if (model !== MODELS[0]) lastFallback = String(lastErr?.message || '').slice(0, 160);
+            if (model !== models[0]) lastFallback = String(lastErr?.message || '').slice(0, 160);
             return { json: salvaged, model };
           }
           lastErr = httpError(502, 'AI 這次回傳的格式不對，請再按一次。');
@@ -431,7 +433,9 @@ export default async (request) => {
   // 每個請求：使用者自備的 Groq 金鑰（只在這次請求用來轉送，不會儲存），沒有就用網站的試用額度
   const userKey = String(request.headers.get('x-groq-key') || '').trim();
   if (userKey && !/^gsk_[A-Za-z0-9]{20,100}$/.test(userKey)) return json({ error: 'Groq 金鑰格式不對，應該是 gsk_ 開頭的一串英數字。', code: 'bad_key' }, 400);
-  reqCtx = { userKey: userKey || null };
+  const host = new URL(request.url).hostname;
+  const testFallback = request.headers.get('x-wos-test-fallback') === '1' && (/^deploy-preview-/.test(host) || host === 'localhost' || host === 'x');
+  reqCtx = { userKey: userKey || null, testFallback };
   let quota = null;
   try {
     const req = readRequest(body);

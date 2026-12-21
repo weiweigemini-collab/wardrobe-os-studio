@@ -144,6 +144,7 @@ async function api(body) {
   if (MOCK) return mockApi(body);
   const headers = { 'Content-Type': 'application/json', 'x-wos-device': deviceId() };
   const key = groqKey(); if (key) headers['x-groq-key'] = key;
+  if (new URLSearchParams(location.search).has('test-fallback')) headers['x-wos-test-fallback'] = '1'; // 只在預覽網址有效
   const res = await fetch('/api/style', { method: 'POST', headers, body: JSON.stringify(body) });
   let data = {};
   try { data = await res.json(); } catch {}

@@ -233,3 +233,15 @@ process.env.GROQ_API_KEY = 'test-key';
   setQuotaStore(null);
   console.log('✓ 免費試用每天 10 次、自備金鑰不扣次數、金鑰無效會明講');
 }
+
+// 測試開關：讓主模型真的失敗一次，改用備援；正式網址的網域不吃這個開關
+{
+  const send = async (url, b) => { const r = await handler(new Request(url, { method: 'POST', body: JSON.stringify(b), headers: { 'x-wos-test-fallback': '1' } })); return { status: r.status, data: await r.json() }; };
+  queue = [{ status: 404, text: '{"error":{"message":"The model does not exist"}}' }, good]; calls = [];
+  let r = await send('https://deploy-preview-3--wardrobe-os-studio.netlify.app/api/style', base);
+  assert.equal(r.status, 200); assert.match(calls[0].model, /unavailable-test/); assert.equal(r.data.meta.model, 'openai/gpt-oss-20b'); assert.ok(r.data.meta.fallback);
+  queue = [good]; calls = [];
+  r = await send('https://wardrobe-os-studio.netlify.app/api/style', base);
+  assert.equal(calls[0].model, 'openai/gpt-oss-120b');
+  console.log('✓ 測試開關只在預覽網址讓主模型失敗、改用備援');
+}
