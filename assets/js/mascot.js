@@ -224,11 +224,18 @@ function onEvent(e) {
       break;
     case 'revise:done': say(d.reply || '改好了！', { mood: 'happy', stay: 7000 }); break;
     case 'error': say(`糟糕，${d.msg || '出了點問題'}`, { mood: 'worry', stay: 9000 }); break;
-    case 'look:saved': say(`「${d.name}」收進造型卡了！到「造型卡 · 日曆」可以排進行程。`, { mood: 'happy', stay: 7000 }); break;
+    case 'look:saved': say(`「${d.name}」收進造型卡了！到「造型卡」點一下它，就能排進日曆。`, { mood: 'happy', stay: 7000 }); break;
     case 'item:saved': say(d.edit ? `「${d.name}」更新好了。` : `歡迎「${d.name}」加入衣櫃！要不要馬上用它搭一套？`, { mood: 'happy', stay: 7000 }); break;
     case 'cutout:start': say('去背中…第一次要下載模型，稍等我一下。', { mood: 'think', stay: 0 }); break;
     case 'cutout:done': say(d.ok ? '去背好了！有多出來或被切掉的地方，按「手動修整」就能修。' : (d.msg || '這張去背不太順利，可以試試手動修整。'), { mood: d.ok ? 'happy' : 'worry', stay: 8000 }); break;
     case 'sync:remote': say('另一台裝置有更新，我幫你同步過來了！', { mood: 'happy', stay: 5000 }); break;
+    case 'weather':
+      // 開站打招呼之後再報天氣，避免互相蓋掉
+      if (!window.__wosCover) idleTimer = setTimeout(() => { if (root && root.dataset.mood !== 'think') say(`${d.icon} ${d.line}`, { mood: 'happy', stay: 9000 }); }, 3200);
+      else window.addEventListener('wos', function once(e) { if (e.detail?.type === 'cover:closed') { window.removeEventListener('wos', once); setTimeout(() => say(`${d.icon} ${d.line}`, { mood: 'happy', stay: 9000 }), 3200); } });
+      break;
+    case 'trip:start': say('我在看那邊的天氣預報，幫你挑最少件數又能每天換造型的衣服…', { mood: 'think', stay: 0 }); break;
+    case 'trip:done': say(`${d.dest} ${d.days} 天，只要帶 ${d.count} 件衣服就夠了！打包時勾一勾，就不會漏東西。`, { mood: 'happy', stay: 9000 }); break;
     case 'worn': say('記錄好了！常穿的單品我都會幫你記著。', { mood: 'happy', stay: 5000 }); break;
     case 'route':
       if (d.view === lastView) break;

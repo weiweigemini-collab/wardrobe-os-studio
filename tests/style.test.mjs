@@ -64,6 +64,24 @@ r = await post(base);
 assert.equal(r.status, 200); assert.equal(calls[1].model, 'openai/gpt-oss-20b');
 console.log('✓ 主模型額度用完 → 備援模型');
 
+// 6b. 模型把整包回成陣列（json_validate_failed）→ 撈回內容，不換模型也不報錯
+{
+  const fail = (gen) => ({ status: 400, text: JSON.stringify({ error: { code: 'json_validate_failed', message: 'Generated JSON does not match', failed_generation: JSON.stringify(gen) } }) });
+  queue = [fail(good.outfits)]; calls = [];
+  r = await post(base);
+  assert.equal(r.status, 200); assert.equal(r.data.outfits.length, 2); assert.equal(calls.length, 1);
+  assert.equal(r.data.meta.model, 'openai/gpt-oss-120b');
+  // 撈回來的內容殘缺 → 走原本的錯誤回饋重試
+  queue = [fail([{ label: 'A' }, 1]), good]; calls = [];
+  r = await post(base);
+  assert.equal(r.status, 200); assert.equal(r.data.outfits.length, 2); assert.equal(r.data.meta.retried, true);
+  // 完全撈不回來 → 同模型再試一次
+  queue = [{ status: 400, text: '{"error":{"code":"json_validate_failed"}}' }, good]; calls = [];
+  r = await post(base);
+  assert.equal(r.status, 200); assert.equal(calls.length, 2); assert.equal(calls[1].model, 'openai/gpt-oss-120b');
+  console.log('✓ 格式錯（陣列）→ 撈回內容／同模型重試，不再掉到備援');
+}
+
 // 7. reasoning_effort 不支援 → 去掉參數重試
 queue = [{ status: 400, text: 'reasoning_effort not supported' }, good]; calls = [];
 r = await post(base);
@@ -125,4 +143,67 @@ console.log('\n全部通過');
   const r = checkReasons(['條紋 T 恤輕薄透氣，冷氣房不會冷', '酒紅色呼應主角', '樂福鞋好走，逛一整天沒問題'], { top: 't2', outerwear: 'o1', shoes: 's1' }, byId);
   if (r[0] !== '酒紅皮革外套負責保暖，待在冷氣房也不怕冷。' || r[1] !== '酒紅色呼應主角' || !r[2].includes('換雙好走的鞋')) throw new Error('理由檢查失敗：' + JSON.stringify(r));
   console.log('理由矛盾檢查通過');
+}
+
+// 旅行打包
+process.env.GROQ_API_KEY = 'test-key';
+{
+  const daily = [{ date: '2026-12-22', tmax: 20, tmin: 14, rain: 70 }, { date: '2026-12-23', tmax: 24, tmin: 17, rain: 10 }, { date: '2026-12-24', tmax: 25, tmin: 19, rain: 0 }];
+  const tripBase = { mode: 'trip', items: wardrobe, destination: '台南', days: 3, plans: '逛老街', daily };
+  const day = (title, list) => ({ title, note: '提醒', items: list });
+  const goodTrip = { days: [
+    day('老街雨天', [it('outerwear', 'o1'), it('top', 't1'), it('bottoms', 'b1'), it('shoes', 's3')]),
+    day('古蹟散步', [it('outerwear', 'o1'), it('top', 't2'), it('bottoms', 'b1'), it('shoes', 's2')]),
+    day('小吃巡禮', [it('top', 't4'), it('bottoms', 'b2'), it('shoes', 's2')]) ], packingTip: '下身重複穿', extras: ['雨傘', '充電器'] };
+  queue = [goodTrip]; calls = [];
+  let r = await post(tripBase);
+  assert.equal(r.status, 200); assert.equal(r.data.days.length, 3); assert.equal(r.data.source, 'ai');
+  assert.ok(!calls[0].messages[1].content.includes('w1'), '旅行不帶願望清單');
+  assert.deepEqual(r.data.packing.length, 8);
+  console.log('✓ 旅行打包：AI 排法');
+
+  // 第一次少了鞋子、用了願望清單 → 重試；第二次還是錯 → 改用規則排
+  const badTrip = structuredClone(goodTrip); badTrip.days[0].items = [it('top', 't1'), it('bottoms', 'w1')];
+  queue = [badTrip, badTrip]; calls = [];
+  r = await post(tripBase);
+  assert.equal(r.status, 200); assert.equal(calls.length, 2); assert.equal(r.data.source, 'rules');
+  assert.match(calls[1].messages.at(-1).content, /還沒買|少了/);
+  for (const d of r.data.days) for (const c of ['top', 'bottoms', 'shoes']) assert.ok(d.items[c], '規則排法每天都有上衣、下身、鞋子');
+  assert.ok(r.data.days[0].items.outerwear, '下雨天要外套');
+  console.log('✓ 旅行打包：AI 出錯 → 規則備援');
+}
+
+// 生成式視覺：A/B 不同紋理與色票、非賽車主題禁用 pat-racing
+{
+  process.env.GROQ_API_KEY = 'test-key';
+  const v = (pattern, palette) => ({ pattern, palette, blend_outfit_color: false });
+  const g = structuredClone(good);
+  g.outfits[0].name = '暖棕漫步'; g.outfits[0].visual = v('pat-organic', 'mocha_warm');
+  g.outfits[1].name = '奶茶午後'; g.outfits[1].visual = v('pat-organic', 'peach_glow');   // 同紋理、同為淺暖 → 要被拉開
+  queue = [g]; calls = [];
+  let r = await post(base);
+  assert.equal(r.status, 200);
+  const [A, B] = r.data.outfits.map((o) => o.visual);
+  assert.notEqual(A.pattern, B.pattern, 'A/B 紋理不同');
+  assert.notEqual(A.palette, B.palette, 'A/B 色票不同');
+  assert.match(JSON.stringify(calls[0].response_format.json_schema.schema), /pat-racing/);
+  console.log('✓ 視覺：A/B 自動拉開', A, B);
+
+  const g2 = structuredClone(good);
+  g2.outfits[0].name = '俐落看展'; g2.outfits[0].visual = v('pat-racing', 'gallery_minimal'); // 不是賽車卻用賽車紋理
+  g2.outfits[1].name = '復古賽車'; g2.outfits[1].visual = v('pat-racing', 'ultra_street');
+  queue = [g2];
+  r = await post(base);
+  assert.notEqual(r.data.outfits[0].visual.pattern, 'pat-racing', '非賽車主題不准用賽車紋理');
+  assert.equal(r.data.outfits[1].visual.pattern, 'pat-racing', '賽車主題可以用');
+  console.log('✓ 視覺：pat-racing 只給賽車主題');
+}
+
+// 單品名稱含括號等符號時，理由檢查不能讓整次搭配失敗（12/20 實際遇到的 bug）
+{
+  const { checkReasons } = await import('../netlify/functions/style.mjs');
+  const byId = { a: { id: 'a', name: 'AJ 11', category: 'shoes', walk: 3 }, b: { id: 'b', name: '白色上衣(Nike)', category: 'top' }, c: { id: 'c', name: '褲[限定]*+?', category: 'bottoms' } };
+  const out = checkReasons(['AJ 11 好走', '白色上衣(Nike) 清爽'], { shoes: 'a', top: 'b', bottoms: 'c' }, byId);
+  assert.ok(out.includes('白色上衣(Nike) 清爽'));
+  console.log('✓ 名稱有括號、星號等符號也能正常搭配');
 }

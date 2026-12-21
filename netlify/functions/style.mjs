@@ -2,12 +2,15 @@
 // POST /api/style
 //   mode: "generate" → 依主角單品、場合與條件，生成 A／B 兩套可比較的造型
 //   mode: "revise"   → 依一句話指令，局部修改指定方案（例如「選 B，只換上衣」）
+//   mode: "trip"     → 旅行打包：依天數、行程與每日天氣，用最少的衣服排出每天的穿搭
 // 金鑰從 Netlify 的 Keys and secrets（GROQ_API_KEY）讀取，前端永遠拿不到。
 
 import {
   CATEGORIES, CAT_LABEL, LABELS, sanitizeItems, buildContext, countCombos, missingSlots,
   toSlotMap, validatePair, repairOutfit, diversify, sameOutfit, applyRevision,
 } from '../../shared/outfit-rules.mjs';
+import { TRIP_MAX_DAYS, validateTrip, planTrip, packingList, needsOuter, isRainy } from '../../shared/trip-rules.mjs';
+import { PATTERNS, PALETTE_KEYS, sanitizeVisual, pairVisuals } from '../../assets/js/palettes.js';
 import * as OpenCCModule from 'opencc-js';
 
 // ---------- 繁體中文（台灣用語）保險：AI 偶爾會冒出簡體字或中國用語，一律轉成台灣繁體 ----------
@@ -46,8 +49,14 @@ const GENERATE_SCHEMA = {
           mood: { type: 'string' },
           items: { type: 'array', items: ITEM_REF },
           reasons: { type: 'array', items: { type: 'string' } },
+          visual: {
+            type: 'object',
+            properties: { pattern: { type: 'string', enum: PATTERNS }, palette: { type: 'string', enum: PALETTE_KEYS }, blend_outfit_color: { type: 'boolean' } },
+            required: ['pattern', 'palette', 'blend_outfit_color'],
+            additionalProperties: false,
+          },
         },
-        required: ['label', 'name', 'mood', 'items', 'reasons'],
+        required: ['label', 'name', 'mood', 'items', 'reasons', 'visual'],
         additionalProperties: false,
       },
     },
@@ -73,10 +82,15 @@ const REVISE_SCHEMA = {
 };
 
 // ---------- prompt ----------
-const SYSTEM = `你是 Wardrobe OS 的穿搭造型師，只能使用使用者衣櫃裡「候選清單」的單品，絕對不可以虛構衣物或 ID。
+const SYSTEM = `你是 Wardrobe OS 的穿搭造型師，只能使用使用者衣櫃裡「候選清單」的單品，絕對不可以虛構衣物或 ID。回覆必須是單一個 JSON 物件（最外層是 { }，不是陣列）。
 所有文字一律使用「繁體中文（台灣）」與台灣慣用語，絕對不可以出現簡體字或中國用語（例如：質量→品質、面料→布料、信息→資訊）。語氣親切、具體。
 搭配理由要引用單品的顏色、圖案、版型、材質標籤，說明它如何回應場合與穿著條件。
 每點理由 40 字以內，每套給 3 點。只輸出符合 JSON schema 的內容。
+每套還要回傳海報背景 visual：
+- pattern 紋理：pat-frame（看展、正式、極簡）、pat-organic（暖色、大地、漫步）、pat-street（街潮、工裝、酷帥）、pat-splatter（藝術、撞色、前衛）、pat-twill（丹寧、休閒、學院）、pat-festive（節慶、約會、派對）、pat-grid（科技、Y2K、機能）、pat-racing（只限造型明確是賽車、競速、F1，其餘一律禁用）。
+- palette 色票：mocha_warm（暖棕，淺）、peach_glow（蜜桃，淺）、classic_denim（丹寧藍，淺冷）、gallery_minimal（美術館中性，淺）、ultra_street（暗紫，深冷）、festive_luxe（洋紅松綠，深暖）、art_pop（電光撞色，深冷）、cyber_lavender（數位薰衣草，深冷）。
+- blend_outfit_color：衣服主色很鮮明、適合當背景色塊時為 true。
+- A、B 兩套的 pattern 必須不同；palette 也必須不同，而且要拉開明暗（一淺一深）或冷暖。
 理由必須跟單品標籤一致：好走分數 1 的鞋不能說「適合久走」，保暖分數 1 的上衣不能說「保暖」。分數只供你挑選參考，理由裡不要寫出「好走三分」這類分數，改用自然的說法。`;
 
 // 把常見的穿著條件轉成明確的挑選規則，避免 AI 只是嘴上說「舒適」
@@ -137,7 +151,30 @@ function revisePrompt(req, ctx) {
   ].filter((s) => s !== '').join('\n');
 }
 
+// 從 Groq 的 json_validate_failed 錯誤裡撈出模型實際產生的內容，盡量補成符合格式的物件
+export function salvageJson(rawErr, schema) {
+  try {
+    let gen = JSON.parse(rawErr)?.error?.failed_generation;
+    if (typeof gen === 'string') gen = JSON.parse(gen);
+    const props = schema.properties || {};
+    if (Array.isArray(gen)) {
+      const arrKey = (schema.required || []).find((k) => props[k]?.type === 'array');
+      if (!arrKey) return null;
+      // 有時是 [ {outfits:…} ]，有時是直接的 outfits 陣列
+      gen = gen.length === 1 && gen[0] && typeof gen[0] === 'object' && arrKey in gen[0] ? gen[0] : { [arrKey]: gen };
+    }
+    if (!gen || typeof gen !== 'object') return null;
+    for (const k of schema.required || []) {
+      if (gen[k] !== undefined) continue;
+      const t = props[k]?.type;
+      gen[k] = t === 'array' ? [] : t === 'boolean' ? false : t === 'object' ? {} : '';
+    }
+    return gen;
+  } catch { return null; }
+}
+
 // ---------- Groq 呼叫 ----------
+let lastFallback = null; // 主模型失敗、改用備援模型的原因（除錯用，會放進 meta）
 async function callGroq(messages, schemaName, schema) {
   const key = process.env.GROQ_API_KEY;
   if (!key) throw httpError(503, '後端還沒設定 GROQ_API_KEY。請到 Netlify 的 Keys and secrets 新增後重新部署。');
@@ -164,9 +201,22 @@ async function callGroq(messages, schemaName, schema) {
         if (res.ok) {
           const data = await res.json();
           const text = data?.choices?.[0]?.message?.content || '';
+          if (model !== MODELS[0]) lastFallback = String(lastErr?.message || '').slice(0, 160);
           return { json: JSON.parse(text), model };
         }
-        const errText = (await res.text()).slice(0, 300);
+        const rawErr = await res.text();
+        const errText = rawErr.slice(0, 300);
+        if (res.status === 400 && /json_validate_failed/.test(rawErr)) {
+          // 模型偶爾把整包包成陣列、或少一個欄位 → 先救回來，交給後面的檢查／修正流程
+          const salvaged = salvageJson(rawErr, schema);
+          if (salvaged) {
+            if (model !== MODELS[0]) lastFallback = String(lastErr?.message || '').slice(0, 160);
+            return { json: salvaged, model };
+          }
+          lastErr = httpError(502, 'AI 這次回傳的格式不對，請再按一次。');
+          if (withEffort) continue; // 同一個模型再試一次
+          break;
+        }
         lastErr = httpError(res.status, `Groq 回應 ${res.status}：${errText}`);
         if (res.status === 401) throw httpError(502, 'GROQ_API_KEY 無效或已被停用，請重新建立金鑰。');
         if (res.status === 400 && withEffort && /reasoning/i.test(errText)) continue; // 這個模型不吃 reasoning_effort
@@ -195,7 +245,11 @@ function readRequest(body) {
   const fill = (Array.isArray(body.fill) ? body.fill : []).filter((c) => CATEGORIES.includes(c));
   const conditions = (Array.isArray(body.conditions) ? body.conditions : []).map((s) => String(s).slice(0, 40)).slice(0, 10);
   return {
-    mode: body.mode === 'revise' ? 'revise' : 'generate',
+    mode: ['revise', 'trip'].includes(body.mode) ? body.mode : 'generate',
+    destination: String(body.destination || '').slice(0, 30),
+    days: Math.max(1, Math.min(TRIP_MAX_DAYS, Math.round(Number(body.days) || 3))),
+    plans: String(body.plans || '').slice(0, 120),
+    daily: (Array.isArray(body.daily) ? body.daily : []).slice(0, TRIP_MAX_DAYS).map((w) => (w && Number.isFinite(+w.tmax) ? { date: String(w.date || '').slice(0, 10), tmax: +w.tmax, tmin: +w.tmin, rain: +w.rain || 0 } : null)),
     items,
     heroId: typeof body.heroId === 'string' ? body.heroId : null,
     fill,
@@ -213,6 +267,7 @@ function readRequest(body) {
 }
 
 async function generate(req) {
+  lastFallback = null;
   const ctx = buildContext(req);
   if (!ctx.slots.length) throw httpError(400, '請選一件主角單品，或至少勾選一個要搭配的類別。');
   const missing = missingSlots(ctx);
@@ -243,15 +298,31 @@ async function generate(req) {
     if (outfits.length === 2 && sameOutfit(outfits[0], outfits[1], ctx)) outfits[1] = diversify(outfits[0], outfits[1], ctx);
   }
 
-  outfits = outfits.map((o) => ({ ...o, reasons: checkReasons(o.reasons, o.items, ctx.byId) }));
+  outfits = outfits.map((o) => ({ ...o, reasons: checkReasons(o.reasons, o.items, ctx.byId), visual: sanitizeVisual(o.visual, o.name, o.mood, req.occasion, ...req.conditions) }));
+  if (outfits.length === 2) outfits[1] = { ...outfits[1], visual: pairVisuals(outfits[0].visual, outfits[1].visual) }; // A/B 不撞紋理、色票拉開對比
   const single = combos <= 1 || outfits.length === 1;
   return {
     outfits: single ? outfits.slice(0, 1) : outfits,
-    difference: single ? '' : toTW(json.difference || ''),
+    difference: single ? '' : fixDifference(toTW(json.difference || ''), outfits, ctx.byId),
     limitation: single ? toTW(json.limitation || '衣櫃目前只能組出這一套符合條件的搭配。') : null,
     purchaseAdvice: outfits.some((o) => Object.values(o.items).some((id) => ctx.byId[id]?.wishlist)) ? toTW(json.purchaseAdvice || '').slice(0, 200) || null : null,
-    meta: { model, combos, retried, repaired },
+    meta: { model, combos, retried, repaired, fallback: lastFallback },
   };
+}
+
+// 差異說明若提到兩套都沒穿的單品，就改用兩套實際不同的單品重寫
+function fixDifference(text, outfits, byId) {
+  try { return fixDifferenceInner(text, outfits, byId); } catch { return text; }
+}
+function fixDifferenceInner(text, outfits, byId) {
+  if (outfits.length < 2) return text;
+  const [a, b] = outfits.map((o) => o.items);
+  const used = new Set([...Object.values(a), ...Object.values(b)]);
+  const bad = Object.values(byId).some((it) => it && !used.has(it.id) && String(it.name).length >= 4 && text.replace(/\s+/g, '').includes(String(it.name).replace(/\s+/g, '').slice(0, 4)));
+  if (text && !bad) return text;
+  const diff = Object.keys({ ...a, ...b }).filter((k) => a[k] !== b[k]);
+  const names = (m) => diff.map((k) => byId[m[k]]?.name).filter(Boolean).join('配');
+  return diff.length ? `A 用${names(a)}，B 換成${names(b)}，整體感覺不一樣。` : text;
 }
 
 // 檢查理由有沒有跟標籤矛盾（例如「輕薄透氣，冷氣房不會冷」、拿好走 1 分的鞋說適合久走），有就換成依資料寫的句子
@@ -259,6 +330,9 @@ const WARM_CLAIM = /保暖|不會冷|不怕冷|禦寒|暖和/;
 const LIGHT_WORD = /輕薄|透氣|涼爽|清涼|薄/;
 const WALK_CLAIM = /好走|久走|走很久|走一整天|逛一整天|不累腳/;
 export function checkReasons(reasons, items, byId) {
+  try { return checkReasonsInner(reasons, items, byId); } catch { return reasons || []; } // 檢查出錯時保留原句，不讓整次搭配失敗
+}
+function checkReasonsInner(reasons, items, byId) {
   const list = Object.values(items || {}).map((id) => byId[id]).filter(Boolean);
   const warmest = list.slice().sort((a, b) => (b.warmth || 0) - (a.warmth || 0))[0];
   const shoe = list.find((it) => it.category === 'shoes');
@@ -271,7 +345,31 @@ export function checkReasons(reasons, items, byId) {
     if (walkBad) { used.add('walk'); return `${shoe.name}偏重造型，要走很久的話可以換雙好走的鞋。`; }
     return null;
   };
-  const out = (reasons || []).map(fix).filter(Boolean);
+  // 理由裡不寫分數（例如「保暖3分」「好走 2 分」），只留形容
+  const noScore = (r) => r.replace(/(好走|保暖|正式)(程度)?\s*[1-3１-３一二三]\s*分[，,、]?\s*/g, (m, w) => (w === '好走' ? '好走，' : w === '保暖' ? '保暖，' : '正式，')).replace(/，([。！])/g, '$1').replace(/，，/g, '，');
+  // 理由提到「這套沒有穿」的衣櫃單品（AI 寫錯或規則修補換過單品）→ 拿掉，改用這套實際的單品補句
+  const inIds = new Set(list.map((it) => it.id));
+  const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); // 名稱可能有括號等符號
+  const pats = (it) => {
+    const n = String(it.name || '').replace(/\s+/g, '');
+    const out = [n];
+    if (n.length >= 4) { out.push(n.slice(0, 4)); out.push(new RegExp(`${esc(n[0])}色?.{0,4}${esc(n.slice(-2))}`)); }
+    return out;
+  };
+  const hits = (r, it) => pats(it).some((p) => (p instanceof RegExp ? p.test(r.replace(/\s+/g, '')) : r.replace(/\s+/g, '').includes(p)));
+  const others = Object.values(byId || {}).filter((it) => it && !inIds.has(it.id));
+  // 同一段文字也可能其實在講這套裡的單品（例如兩件都叫「黑色…」）→ 只有這套沒有任何單品對得上時才算寫錯
+  const wrongItem = (r) => others.some((o) => hits(r, o) && !list.some((it) => hits(r, it) && String(it.name).replace(/\s+/g, '').startsWith(pats(o)[1] || pats(o)[0])));
+  let out = (reasons || []).map(noScore).filter((r) => !wrongItem(r)).map(fix).filter(Boolean);
+  if (out.length < Math.min(3, (reasons || []).length)) {
+    const said = (it) => out.some((r) => hits(r, it));
+    const line = (it) => it.category === 'outerwear' ? `${it.name}當主角，撐起整體造型。`
+      : it.category === 'top' ? `${it.name}當內搭，跟外套顏色好搭。`
+      : it.category === 'bottoms' ? `${it.name}好穿好動，平衡上半身的份量。`
+      : it.category === 'shoes' ? ((it.walk || 0) >= 2 ? `${it.name}好走，逛一整天也不累。` : `${it.name}讓整體更有型。`)
+      : `${it.name}點綴細節，讓整套更完整。`;
+    for (const it of list) { if (out.length >= 3) break; if (!said(it)) out.push(line(it)); }
+  }
   return out.length ? out : reasons || [];
 }
 
@@ -284,6 +382,7 @@ function normalizeOutfits(json, combos) {
     mood: toTW(o?.mood || '').slice(0, 40),
     items: toSlotMap(o?.items),
     reasons: (Array.isArray(o?.reasons) ? o.reasons : []).map((s) => toTW(s).slice(0, 80)).slice(0, 3),
+    visual: o?.visual,
   }));
   while (list.length < want) list.push({ label: LABELS[list.length], name: `方案 ${LABELS[list.length]}`, mood: '', items: {}, reasons: [] });
   return list;
@@ -328,7 +427,7 @@ export default async (request) => {
   }
   try {
     const req = readRequest(body);
-    const result = req.mode === 'revise' ? await revise(req) : await generate(req);
+    const result = req.mode === 'revise' ? await revise(req) : req.mode === 'trip' ? await trip(req) : await generate(req);
     return json(result, 200);
   } catch (e) {
     return json({ error: e.message || 'AI 服務暫時無法使用' }, e.status || 500);
@@ -342,5 +441,71 @@ function json(data, status) {
   });
 }
 
+// ---------- 旅行打包 ----------
+const TRIP_SCHEMA = {
+  type: 'object',
+  properties: {
+    days: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, items: { type: 'array', items: ITEM_REF }, note: { type: 'string' } }, required: ['title', 'items', 'note'], additionalProperties: false } },
+    packingTip: { type: 'string' },
+    extras: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['days', 'packingTip', 'extras'],
+  additionalProperties: false,
+};
+
+function tripPrompt(req, owned) {
+  const weatherLines = req.daily.map((w, i) => (w ? `第 ${i + 1} 天（${w.date}）：${w.tmin}～${w.tmax}°C，降雨機率 ${w.rain}%${needsOuter(w) ? '，需要外套' : ''}` : `第 ${i + 1} 天：天氣未知`)).join('\n');
+  return `目的地：${req.destination || '未指定'}，共 ${req.days} 天。
+行程：${req.plans || '一般觀光、散步'}
+每日天氣：
+${weatherLines || '天氣未知'}
+
+衣櫃（只能用這些，都是已經擁有的）：
+${owned.map(itemLine).join('\n')}
+
+請排出每一天的穿搭，規則：
+1. 每天都要有上衣、下身、鞋子；需要外套的日子要加外套；配件可有可無。
+2. 目標是「帶最少件數的衣服」：下身與鞋子盡量重複使用，總件數最好不超過 ${req.days + 3} 件。
+3. 每天的組合要有變化，不要兩天完全一樣（天數大於可用組合時例外）。
+4. 依天氣與行程挑選：會下雨避開淺色布鞋，要走很多路優先好走的鞋，熱的日子避開保暖 3 分。
+5. title 是這天的小標題（10 字內，例如「老街散步日」），note 是一句穿搭提醒（30 字內）。
+6. packingTip 是一句打包建議（40 字內）；extras 是 2～5 個衣服以外要記得帶的東西（例如雨傘、防曬乳），每個 8 字內。`;
+}
+
+async function trip(req) {
+  const owned = req.items.filter((it) => !it.wishlist);
+  const byId = Object.fromEntries(owned.map((it) => [it.id, it]));
+  for (const c of ['top', 'bottoms', 'shoes']) if (!owned.some((it) => it.category === c)) throw httpError(422, `衣櫃裡還沒有${CAT_LABEL[c]}，沒辦法排旅行穿搭。`);
+  const hasOuter = owned.some((it) => it.category === 'outerwear');
+  const toDays = (json) => (json?.days || []).map((d) => ({ title: toTW(String(d.title || '').slice(0, 20)), note: toTW(String(d.note || '').slice(0, 60)), items: Object.fromEntries((d.items || []).map((x) => [x.category, x.id])) }));
+  const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: tripPrompt(req, owned) }];
+  let days, json, model = null, source = 'ai';
+  try {
+    ({ json, model } = await callGroq(messages, 'trip_plan', TRIP_SCHEMA));
+    days = toDays(json);
+    let errors = validateTrip(days, { byId, count: req.days, daily: req.daily, hasOuter });
+    if (errors.length) {
+      messages.push({ role: 'assistant', content: JSON.stringify(json) }, { role: 'user', content: `有這些問題，請修正後重新輸出完整 JSON：\n${errors.join('\n')}` });
+      ({ json, model } = await callGroq(messages, 'trip_plan', TRIP_SCHEMA));
+      days = toDays(json);
+      errors = validateTrip(days, { byId, count: req.days, daily: req.daily, hasOuter });
+      if (errors.length) throw httpError(422, errors.join('；'));
+    }
+  } catch (e) {
+    if (e.status === 503 || e.status === 502 && /金鑰|KEY/.test(e.message)) throw e;
+    days = planTrip(owned, req.days, req.daily); json = null; source = 'rules'; // AI 失敗就用規則排
+  }
+  const list = packingList(days, byId);
+  const rainy = req.daily.some(isRainy);
+  const extras = (json?.extras || []).map((x) => toTW(String(x).slice(0, 12))).filter(Boolean).slice(0, 5);
+  return {
+    days,
+    packing: list.map((it) => it.id),
+    packingTip: json?.packingTip ? toTW(String(json.packingTip).slice(0, 80)) : `${list.length} 件衣服就能搭出 ${req.days} 天，下身和鞋子重複穿最省空間。`,
+    extras: extras.length ? extras : [rainy ? '折疊傘' : '防曬乳', '充電器', '換洗內衣'],
+    model, source,
+  };
+}
+
 // 測試用
-export const _internal = { readRequest, generate, revise, GENERATE_SCHEMA, REVISE_SCHEMA };
+export const _internal = { readRequest, generate, revise, trip, GENERATE_SCHEMA, REVISE_SCHEMA, TRIP_SCHEMA };
