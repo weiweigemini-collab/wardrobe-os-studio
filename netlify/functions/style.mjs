@@ -9,6 +9,7 @@ import {
   CATEGORIES, CAT_LABEL, LABELS, sanitizeItems, buildContext, countCombos, missingSlots,
   toSlotMap, validatePair, repairOutfit, diversify, sameOutfit, applyRevision,
 } from '../../shared/outfit-rules.mjs';
+import { getStore } from '@netlify/blobs';
 import { TRIP_MAX_DAYS, validateTrip, planTrip, packingList, needsOuter, isRainy } from '../../shared/trip-rules.mjs';
 import { PATTERNS, PALETTE_KEYS, sanitizeVisual, pairVisuals } from '../../assets/js/palettes.js';
 import * as OpenCCModule from 'opencc-js';
@@ -176,7 +177,7 @@ export function salvageJson(rawErr, schema) {
 // ---------- Groq 呼叫 ----------
 let lastFallback = null; // 主模型失敗、改用備援模型的原因（除錯用，會放進 meta）
 async function callGroq(messages, schemaName, schema) {
-  const key = process.env.GROQ_API_KEY;
+  const key = reqCtx.userKey || process.env.GROQ_API_KEY;
   if (!key) throw httpError(503, '後端還沒設定 GROQ_API_KEY。請到 Netlify 的 Keys and secrets 新增後重新部署。');
   let lastErr;
   for (const model of MODELS) {
@@ -218,11 +219,13 @@ async function callGroq(messages, schemaName, schema) {
           break;
         }
         lastErr = httpError(res.status, `Groq 回應 ${res.status}：${errText}`);
-        if (res.status === 401) throw httpError(502, 'GROQ_API_KEY 無效或已被停用，請重新建立金鑰。');
+        if (res.status === 401) throw reqCtx.userKey
+          ? Object.assign(httpError(401, '你在「AI 設定」填的 Groq 金鑰無效或已被停用，請重新貼一次，或移除後改用免費試用。'), { code: 'bad_key' })
+          : httpError(502, 'GROQ_API_KEY 無效或已被停用，請重新建立金鑰。');
         if (res.status === 400 && withEffort && /reasoning/i.test(errText)) continue; // 這個模型不吃 reasoning_effort
         break; // 換下一個模型（429 額度、404 模型下架、5xx）
       } catch (e) {
-        if (e.status === 502) throw e;
+        if (e.status === 502 || e.code === 'bad_key') throw e;
         lastErr = e.name === 'AbortError' ? httpError(504, 'AI 回應逾時') : e;
         break;
       } finally {
@@ -425,14 +428,59 @@ export default async (request) => {
   } catch {
     return json({ error: '請求格式錯誤' }, 400);
   }
+  // 每個請求：使用者自備的 Groq 金鑰（只在這次請求用來轉送，不會儲存），沒有就用網站的試用額度
+  const userKey = String(request.headers.get('x-groq-key') || '').trim();
+  if (userKey && !/^gsk_[A-Za-z0-9]{20,100}$/.test(userKey)) return json({ error: 'Groq 金鑰格式不對，應該是 gsk_ 開頭的一串英數字。', code: 'bad_key' }, 400);
+  reqCtx = { userKey: userKey || null };
+  let quota = null;
   try {
     const req = readRequest(body);
+    if (!userKey) quota = await checkTrial(request); // 免費試用：每台裝置、每個網路每天有次數上限
     const result = req.mode === 'revise' ? await revise(req) : req.mode === 'trip' ? await trip(req) : await generate(req);
+    if (quota) await quota.consume();
+    result.meta = { ...(result.meta || {}), quota: userKey ? { own: true } : quota ? quota.info(1) : null };
     return json(result, 200);
   } catch (e) {
-    return json({ error: e.message || 'AI 服務暫時無法使用' }, e.status || 500);
+    return json({ error: e.message || 'AI 服務暫時無法使用', ...(e.code ? { code: e.code } : {}), ...(e.quota ? { quota: e.quota } : {}) }, e.status || 500);
+  } finally {
+    reqCtx = {};
   }
 };
+
+// ---------- 免費試用次數 ----------
+let reqCtx = {};
+const TRIAL_PER_DEVICE = Number(process.env.TRIAL_DAILY_LIMIT) || 10; // 每台裝置每天
+const TRIAL_PER_NETWORK = TRIAL_PER_DEVICE * 4;                      // 同一個網路每天（防止清掉瀏覽器資料一直重來）
+let quotaStore = null;
+export function setQuotaStore(store) { quotaStore = store; } // 測試用
+function getQuotaStore() {
+  if (quotaStore) return quotaStore;
+  try { return (quotaStore = getStore({ name: 'wardrobe-quota', consistency: 'strong' })); } catch { return null; }
+}
+const taipeiDay = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+async function sha(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+async function checkTrial(request) {
+  const store = getQuotaStore();
+  if (!store) return null; // 計數服務出問題時不擋人，網站照常能用
+  const day = taipeiDay();
+  const device = String(request.headers.get('x-wos-device') || '').replace(/[^a-z0-9-]/gi, '').slice(0, 64) || 'none';
+  const ip = request.headers.get('x-nf-client-connection-ip') || request.headers.get('x-forwarded-for')?.split(',')[0] || 'none';
+  const keys = [[`${day}/d/${device}`, TRIAL_PER_DEVICE], [`${day}/n/${await sha(ip)}`, TRIAL_PER_NETWORK]];
+  let counts;
+  try { counts = await Promise.all(keys.map(async ([k]) => Number(await store.get(k)) || 0)); } catch { return null; }
+  const used = counts[0];
+  const info = (extra = 0) => ({ own: false, used: Math.min(used + extra, TRIAL_PER_DEVICE), limit: TRIAL_PER_DEVICE });
+  if (counts.some((c, i) => c >= keys[i][1])) {
+    throw Object.assign(httpError(429, `今天的免費試用次數（${TRIAL_PER_DEVICE} 次）用完了。到右上角「AI 設定」貼上自己的免費 Groq 金鑰，就能繼續使用；或明天再來。`), { code: 'trial_used_up', quota: { own: false, used: TRIAL_PER_DEVICE, limit: TRIAL_PER_DEVICE } });
+  }
+  return {
+    info,
+    consume: async () => { try { await Promise.all(keys.map(([k], i) => store.set(k, String(counts[i] + 1)))); } catch {} },
+  };
+}
 
 function json(data, status) {
   return new Response(JSON.stringify(data), {
@@ -492,7 +540,7 @@ async function trip(req) {
       if (errors.length) throw httpError(422, errors.join('；'));
     }
   } catch (e) {
-    if (e.status === 503 || e.status === 502 && /金鑰|KEY/.test(e.message)) throw e;
+    if (e.status === 503 || e.code === 'bad_key' || e.status === 502 && /金鑰|KEY/.test(e.message)) throw e;
     days = planTrip(owned, req.days, req.daily); json = null; source = 'rules'; // AI 失敗就用規則排
   }
   const list = packingList(days, byId);

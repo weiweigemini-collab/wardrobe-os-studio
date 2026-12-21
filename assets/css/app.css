@@ -455,3 +455,17 @@ select option:checked{color:#1D1A26;font-weight:800;background:#FFE3EE}
 .btn-grad:hover{filter:saturate(1.15) brightness(1.04)}
 .go.btn-grad[aria-busy="true"]{background:var(--yellow)}
 .command .btn-grad{color:var(--ink)}
+
+/* AI 設定按鈕（試用次數／自備金鑰） */
+.ai-btn{display:inline-flex;align-items:center;gap:6px;min-height:42px;padding:0 14px;border:var(--border-w) solid var(--ink);border-radius:999px;background:var(--white,#fff);color:var(--ink);font:inherit;font-weight:700;font-size:14px;cursor:pointer}
+.ai-btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ai-btn[data-state="own"]{background:var(--lime)}
+.ai-btn[data-state="out"]{background:var(--cream);color:#C62828}
+.ai-btn:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+@media (max-width:640px){
+  .topbar{grid-template-columns:1fr auto auto!important}
+  .ai-btn{grid-column:2;grid-row:1;min-height:38px;padding:0 10px;font-size:13px;margin-left:0}
+  .sync-btn{grid-column:3!important}
+}
+.sync-join input.key-input{text-transform:none;letter-spacing:0;font-size:16px;font-weight:600}
+@media (max-width:420px){.brand-name{font-size:14px;white-space:nowrap}.brand-logo{width:34px;height:34px}.ai-btn svg{display:none}}

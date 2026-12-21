@@ -24,9 +24,11 @@
 <header class="topbar">
   <a class="brand" href="#studio"><img class="brand-logo" src="assets/logo.png" alt="" width="44" height="44"><span class="brand-name">WARDROBE OS</span></a>
   <p class="engine" id="engine">AI 引擎：Groq</p>
+  <button type="button" class="ai-btn" id="ai-btn" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2M14 9l2 2"/></svg><span class="label">AI 設定</span></button>
   <button type="button" class="sync-btn" id="sync-btn" data-state="off" aria-haspopup="dialog"><span class="dot" aria-hidden="true"></span><span class="label">未同步</span></button>
 </header>
 <dialog id="sync-dialog" class="sync-dialog" aria-label="跨裝置同步"></dialog>
+<dialog id="ai-dialog" class="sync-dialog" aria-label="AI 設定"></dialog>
 
 <nav class="tabbar" aria-label="主要導覽">
   <a href="#studio" data-view="studio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9v11h5v-6h4v6h5V9"/></svg><span>工作室</span></a>

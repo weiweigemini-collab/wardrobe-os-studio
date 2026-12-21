@@ -6,9 +6,9 @@ import handler from '../netlify/functions/style.mjs';
 const wardrobe = JSON.parse(readFileSync(new URL('../data/wardrobe.json', import.meta.url))).items;
 process.env.GROQ_API_KEY = 'test-key';
 
-let queue = []; let calls = [];
+let queue = []; let calls = []; let lastAuth = '';
 globalThis.fetch = async (url, init) => {
-  const body = JSON.parse(init.body); calls.push(body);
+  const body = JSON.parse(init.body); calls.push(body); lastAuth = init.headers?.Authorization || '';
   const next = queue.shift();
   if (next.status && next.status !== 200) return new Response(next.text || 'err', { status: next.status });
   return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(next) } }] }), { status: 200 });
@@ -206,4 +206,30 @@ process.env.GROQ_API_KEY = 'test-key';
   const out = checkReasons(['AJ 11 好走', '白色上衣(Nike) 清爽'], { shoes: 'a', top: 'b', bottoms: 'c' }, byId);
   assert.ok(out.includes('白色上衣(Nike) 清爽'));
   console.log('✓ 名稱有括號、星號等符號也能正常搭配');
+}
+
+// 免費試用次數與自備金鑰
+{
+  const { setQuotaStore } = await import('../netlify/functions/style.mjs');
+  const mem = new Map(); setQuotaStore({ get: async (k) => mem.get(k) ?? null, set: async (k, v) => { mem.set(k, v); } });
+  const send = async (b, headers = {}) => { const r = await handler(new Request('http://x/api/style', { method: 'POST', body: JSON.stringify(b), headers: { 'x-wos-device': 'dev-1', ...headers } })); return { status: r.status, data: await r.json() }; };
+  for (let i = 1; i <= 10; i++) {
+    queue = [good]; const r = await send(base);
+    assert.equal(r.status, 200); assert.deepEqual(r.data.meta.quota, { own: false, used: i, limit: 10 }); assert.equal(lastAuth, 'Bearer test-key');
+  }
+  queue = [good]; let r = await send(base);
+  assert.equal(r.status, 429); assert.equal(r.data.code, 'trial_used_up'); assert.equal(queue.length, 1, '用完就不再呼叫 AI');
+  // 驗證錯誤（沒呼叫成功）不扣次數
+  mem.clear(); queue = [];
+  r = await send({ ...base, mode: 'revise', command: '' }); assert.equal(r.status, 400); assert.equal(mem.size, 0);
+  // 自備金鑰：用使用者的金鑰呼叫、不扣試用次數，就算試用已經用完
+  for (const k of mem.keys()) mem.delete(k); mem.set(`${new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)}/d/dev-1`, '10');
+  queue = [good]; r = await send(base, { 'x-groq-key': 'gsk_' + 'a'.repeat(40) });
+  assert.equal(r.status, 200); assert.deepEqual(r.data.meta.quota, { own: true }); assert.equal(lastAuth, 'Bearer gsk_' + 'a'.repeat(40));
+  // 金鑰格式錯 → 400；Groq 說金鑰無效 → 401 bad_key（不會偷偷改用網站的金鑰）
+  r = await send(base, { 'x-groq-key': 'abc' }); assert.equal(r.status, 400); assert.equal(r.data.code, 'bad_key');
+  queue = [{ status: 401 }]; r = await send(base, { 'x-groq-key': 'gsk_' + 'b'.repeat(40) });
+  assert.equal(r.status, 401); assert.equal(r.data.code, 'bad_key');
+  setQuotaStore(null);
+  console.log('✓ 免費試用每天 10 次、自備金鑰不扣次數、金鑰無效會明講');
 }

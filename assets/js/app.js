@@ -142,11 +142,77 @@ const MOCK = new URLSearchParams(location.search).has('mock');
 function apiItems() { return sanitizeItems(wardrobe()); }
 async function api(body) {
   if (MOCK) return mockApi(body);
-  const res = await fetch('/api/style', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const headers = { 'Content-Type': 'application/json', 'x-wos-device': deviceId() };
+  const key = groqKey(); if (key) headers['x-groq-key'] = key;
+  const res = await fetch('/api/style', { method: 'POST', headers, body: JSON.stringify(body) });
   let data = {};
   try { data = await res.json(); } catch {}
-  if (!res.ok) throw new Error(data.error || (res.status === 404 ? '找不到 AI 後端（/api/style）。本機直接開檔案時無法使用，請用部署後的網址。' : `AI 服務暫時無法使用（${res.status}）`));
+  if (data.meta?.quota || data.quota) { aiQuota = data.meta?.quota || data.quota; renderAiBtn(); }
+  if (!res.ok) {
+    const err = new Error(data.error || (res.status === 404 ? '找不到 AI 後端（/api/style）。本機直接開檔案時無法使用，請用部署後的網址。' : `AI 服務暫時無法使用（${res.status}）`));
+    err.code = data.code;
+    if (data.code === 'trial_used_up' || data.code === 'bad_key') setTimeout(() => openAiDialog(data.error), 300);
+    throw err;
+  }
   return data;
+}
+
+/* ---------------- AI 設定：免費試用次數＋自備 Groq 金鑰 ---------------- */
+const AI_KEY = 'wos.groqKey', DEVICE_KEY = 'wos.device';
+let aiQuota = null; // { own:true } 或 { used, limit }
+function groqKey() { try { return localStorage.getItem(AI_KEY) || ''; } catch { return ''; } }
+function deviceId() {
+  try {
+    let id = localStorage.getItem(DEVICE_KEY);
+    if (!id) { id = crypto.randomUUID?.() || String(Date.now()) + Math.random().toString(36).slice(2); localStorage.setItem(DEVICE_KEY, id); }
+    return id;
+  } catch { return 'no-storage'; }
+}
+function renderAiBtn() {
+  const btn = $('#ai-btn'); if (!btn) return;
+  const own = !!groqKey();
+  btn.dataset.state = own ? 'own' : aiQuota && !aiQuota.own && aiQuota.used >= aiQuota.limit ? 'out' : 'trial';
+  btn.querySelector('.label').textContent = own ? '我的金鑰' : aiQuota && !aiQuota.own ? `試用 ${Math.max(0, aiQuota.limit - aiQuota.used)}/${aiQuota.limit}` : 'AI 設定';
+  btn.title = own ? '使用你自己的 Groq 金鑰' : '目前使用免費試用額度，點一下可以改用自己的 Groq 金鑰';
+}
+function openAiDialog(notice) {
+  const dlg = $('#ai-dialog'); const own = !!groqKey();
+  const input = h('input', { type: 'password', class: 'key-input', autocomplete: 'off', spellcheck: 'false', placeholder: own ? '已設定（要換新的就貼在這裡）' : 'gsk_ 開頭的金鑰', 'aria-label': 'Groq 金鑰' });
+  const err = h('p', { class: 'sync-err', role: 'alert' }, notice || '');
+  const save = () => {
+    const v = input.value.trim();
+    if (!/^gsk_[A-Za-z0-9]{20,100}$/.test(v)) { err.textContent = '金鑰格式不對：應該是 gsk_ 開頭的一串英數字。'; input.focus(); return; }
+    try { localStorage.setItem(AI_KEY, v); } catch { err.textContent = '這個瀏覽器不能儲存資料（可能是無痕模式）。'; return; }
+    aiQuota = { own: true }; renderAiBtn(); dlg.close(); toast('已改用你自己的 Groq 金鑰');
+  };
+  const remove = () => { try { localStorage.removeItem(AI_KEY); } catch {} aiQuota = null; renderAiBtn(); dlg.close(); toast('已移除金鑰，改回免費試用'); };
+  const quotaLine = own ? '目前使用：你自己的 Groq 金鑰（不佔用試用次數）'
+    : aiQuota && !aiQuota.own ? `目前使用：免費試用，今天還剩 ${Math.max(0, aiQuota.limit - aiQuota.used)} 次（共 ${aiQuota.limit} 次，每天台灣時間零點重置）`
+    : '目前使用：免費試用（每台裝置每天 10 次，每天台灣時間零點重置）';
+  dlg.replaceChildren(h('div', { class: 'sync-body' },
+    h('h2', {}, 'AI 設定'),
+    h('p', { style: { fontWeight: 800 } }, quotaLine),
+    h('div', { class: 'sync-step' },
+      h('h3', {}, '想無限使用？貼上你自己的免費 Groq 金鑰'),
+      h('ol', { class: 'small', style: { margin: '0 0 12px', paddingLeft: '20px', lineHeight: 1.8 } },
+        h('li', {}, '到 ', h('a', { href: 'https://console.groq.com/keys', target: '_blank', rel: 'noopener' }, 'console.groq.com/keys'), ' 用 Google 帳號登入（免費）'),
+        h('li', {}, '按「Create API Key」，複製 gsk_ 開頭的金鑰'),
+        h('li', {}, '貼在下面，按「儲存」')),
+      h('div', { class: 'sync-join' }, input, h('button', { type: 'button', class: 'btn btn-pop', onclick: save }, '儲存')),
+      err,
+      h('p', { class: 'sync-line' }, '金鑰只存在這個瀏覽器裡，不會同步到其他裝置。每次搭配時會經由本站伺服器轉送給 Groq，伺服器不會保存。')),
+    h('div', { class: 'sync-foot', style: { gap: '8px' } },
+      own ? h('button', { type: 'button', class: 'btn', onclick: remove }, '移除金鑰，改回試用') : null,
+      h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, '關閉'))));
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+  if (!dlg.open) dlg.showModal();
+  input.focus();
+}
+function setupAiUI() {
+  $('#ai-btn')?.addEventListener('click', () => openAiDialog());
+  $('#ai-dialog')?.addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+  if (groqKey()) aiQuota = { own: true };
+  renderAiBtn();
 }
 
 /** 本機測試用的模擬回應（網址加 ?mock=1 才會啟用；畫面會清楚標示）。 */
@@ -1031,6 +1097,7 @@ async function start() {
   cleanOldImages(); // 一次性清掉舊照片的去背雜訊
   Sync.init({ getDb: () => db, setDb: (next) => { db = { ...db, ...next }; }, persist, onRemoteChange });
   setupSyncUI();
+  setupAiUI();
   initMascot({ tips: mascotTips });
   initWeather();
   if (MOCK) $('#engine').textContent = 'AI 引擎：模擬模式（?mock=1）';
